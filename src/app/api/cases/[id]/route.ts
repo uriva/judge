@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "crypto";
 import { injectContext } from "@/lib/p2b-client";
 import {
   ensureDb,
@@ -7,8 +6,12 @@ import {
   getCaseById,
 } from "@/lib/db";
 
-const PROMPT2BOT_WEBHOOK_SECRET =
-  process.env.PROMPT2BOT_WEBHOOK_SECRET || "3f3880f7-e058-4b0e-919f-75f4f58776e3";
+function getWebhookSecret(): string {
+  return (
+    process.env.PROMPT2BOT_WEBHOOK_SECRET ||
+    "3f3880f7-e058-4b0e-919f-75f4f58776e3"
+  );
+}
 
 function parseDataUrl(dataUrl?: string | null): {
   mimeType: string;
@@ -53,7 +56,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const pool = await ensureDb();
+    const db = await ensureDb();
 
     const existing =
       (await getCaseById(id)) ||
@@ -65,6 +68,7 @@ export async function PATCH(
 
     const action = body.action as string;
     const now = Date.now();
+    const webhookSecret = getWebhookSecret();
 
     // 1. Link Alice & Bot conversationId to Case
     if (action === "link_conversation") {
@@ -76,17 +80,15 @@ export async function PATCH(
         );
       }
 
-      await pool.query(
-        `UPDATE cases SET conversation_id = $1, updated_at = $2 WHERE id = $3`,
-        [conversationId, now, existing.id]
-      );
+      await db
+        .prepare(`UPDATE cases SET conversation_id = ?, updated_at = ? WHERE id = ?`)
+        .bind(conversationId, now, existing.id)
+        .run();
 
-      // If the case has an uploaded imageDataUrl, also inject it as a multimodal attachment
-      // or let the client send the opening brief. If triggerJudge=true is passed, inject context directly.
       if (body.triggerJudge) {
         const inlineImg = parseDataUrl(existing.imageDataUrl);
         await injectContext({
-          secret: PROMPT2BOT_WEBHOOK_SECRET,
+          secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
           targetConversationId: conversationId,
           context: `COURT CLERK NOTICE: Case ${existing.caseNumber} (${existing.title}) has been filed by ${existing.submitterRole}. Review the Active Case File in your instructions, log key findings with log_finding, issue an official ruling with issue_verdict, and address the courtroom.`,
@@ -127,33 +129,33 @@ export async function PATCH(
         65 + existing.exhibits.length
       )}`;
 
-      await pool.query(
-        `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          randomUUID(),
-          existing.id,
-          label,
-          submittedBy,
-          partySide,
-          kind,
-          title,
-          content,
-          imageUrl,
-          now,
-        ]
-      );
-
-      await pool.query(`UPDATE cases SET updated_at = $1 WHERE id = $2`, [
-        now,
-        existing.id,
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            globalThis.crypto.randomUUID(),
+            existing.id,
+            label,
+            submittedBy,
+            partySide,
+            kind,
+            title,
+            content,
+            imageUrl,
+            now
+          ),
+        db
+          .prepare(`UPDATE cases SET updated_at = ? WHERE id = ?`)
+          .bind(now, existing.id),
       ]);
 
-      // Notify the Judge in the active conversation if connected
       if (existing.conversationId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
-          secret: PROMPT2BOT_WEBHOOK_SECRET,
+          secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
           targetConversationId: existing.conversationId,
           context: `COURT CLERK NOTICE: New evidence [${label}: "${title}"] was just submitted to the Docket by ${submittedBy} (${partySide}).${
@@ -198,44 +200,57 @@ export async function PATCH(
       }
 
       const label = `Appeal Brief (${appellantName})`;
+      const statements = [
+        db
+          .prepare(
+            `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
+             VALUES (?, ?, ?, ?, ?, 'appeal', ?, ?, ?, ?)`
+          )
+          .bind(
+            globalThis.crypto.randomUUID(),
+            existing.id,
+            label,
+            appellantName,
+            existing.partyBName,
+            `Counter-Appeal by ${appellantName}`,
+            testimony,
+            imageUrl,
+            now
+          ),
+      ];
 
-      await pool.query(
-        `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'appeal', $6, $7, $8, $9)`,
-        [
-          randomUUID(),
-          existing.id,
-          label,
-          appellantName,
-          existing.partyBName,
-          `Counter-Appeal by ${appellantName}`,
-          testimony,
-          imageUrl,
-          now,
-        ]
-      );
-
-      // Add Respondent to participants if not already listed
       const alreadyJoined = existing.participants.some(
         (p) => p.name.toLowerCase() === appellantName.toLowerCase()
       );
       if (!alreadyJoined) {
-        await pool.query(
-          `INSERT INTO case_participants (id, case_id, name, role, public_sign_key, joined_at)
-           VALUES ($1, $2, $3, 'Respondent', $4, $5)`,
-          [randomUUID(), existing.id, appellantName, publicSignKey, now]
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO case_participants (id, case_id, name, role, public_sign_key, joined_at)
+               VALUES (?, ?, ?, 'Respondent', ?, ?)`
+            )
+            .bind(
+              globalThis.crypto.randomUUID(),
+              existing.id,
+              appellantName,
+              publicSignKey,
+              now
+            )
         );
       }
 
-      await pool.query(
-        `UPDATE cases SET status = 'appealed', updated_at = $1 WHERE id = $2`,
-        [now, existing.id]
+      statements.push(
+        db
+          .prepare(`UPDATE cases SET status = 'appealed', updated_at = ? WHERE id = ?`)
+          .bind(now, existing.id)
       );
+
+      await db.batch(statements);
 
       if (existing.conversationId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
-          secret: PROMPT2BOT_WEBHOOK_SECRET,
+          secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
           targetConversationId: existing.conversationId,
           context: `APPELLATE COURT NOTICE: Counterparty ${appellantName} has answered the Court Summons and filed an Official Appeal / Counter-Testimony on Docket ${existing.caseNumber}: "${testimony}". Evaluate ${appellantName}'s defense against the existing record, call log_finding for any new facts, and call amend_verdict to either UPHOLD your original verdict or OVERTURN/MODIFY the fault split and remedy. Address both ${existing.partyAName} and ${appellantName} in the courtroom chat.`,

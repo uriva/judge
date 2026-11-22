@@ -1,40 +1,50 @@
-import { Pool } from "pg";
-import { randomUUID } from "crypto";
 import { parseWhatsAppCorrespondence, type ParsedChatMessage } from "./whatsapp-parser";
 
-const globalForPg = globalThis as unknown as {
-  pgPool?: Pool;
-  schemaInitialized?: Promise<void>;
-};
-
-function createPool(): Pool {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL environment variable is required");
-  }
-  const needsSsl =
-    connectionString.includes(".render.com") ||
-    connectionString.includes("sslmode=require");
-
-  return new Pool({
-    connectionString,
-    ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
-    max: 10,
-    idleTimeoutMillis: 30000,
-  });
+export interface D1Result<T = Record<string, unknown>> {
+  results: T[];
+  success: boolean;
+  meta: Record<string, unknown>;
 }
 
-export function getPool(): Pool {
-  if (!globalForPg.pgPool) {
-    globalForPg.pgPool = createPool();
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  run<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+}
+
+export interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+  batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  exec(query: string): Promise<unknown>;
+}
+
+const globalForD1 = globalThis as unknown as {
+  judgeD1?: D1Database;
+  judgeSeeded?: Promise<void>;
+};
+
+export function setD1Database(db: D1Database): void {
+  globalForD1.judgeD1 = db;
+}
+
+export function getD1Database(): D1Database {
+  if (!globalForD1.judgeD1) {
+    throw new Error("Cloudflare D1 database binding (DB) is not initialized");
   }
-  return globalForPg.pgPool;
+  return globalForD1.judgeD1;
 }
 
 export interface CaseFindingRow {
   id: string;
   caseId: string;
-  findingType: "admission" | "contradiction" | "receipt" | "etiquette_breach" | "mitigating_factor" | "visual_evidence";
+  findingType:
+    | "admission"
+    | "contradiction"
+    | "receipt"
+    | "etiquette_breach"
+    | "mitigating_factor"
+    | "visual_evidence";
   attributedTo: string;
   statement: string;
   quoteOrProof?: string;
@@ -88,7 +98,12 @@ export interface CaseRecord {
   submitterRole: string;
   imageDataUrl?: string;
   imageCaption?: string;
-  status: "deliberating" | "cross_examination" | "verdict_issued" | "appealed" | "final_verdict";
+  status:
+    | "deliberating"
+    | "cross_examination"
+    | "verdict_issued"
+    | "appealed"
+    | "final_verdict";
   conversationId?: string;
   appealCode: string;
   isPublic: boolean;
@@ -108,103 +123,7 @@ export interface CaseRecord {
   participants: CaseParticipantRow[];
 }
 
-async function initSchema(): Promise<void> {
-  const pool = getPool();
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS cases (
-      id TEXT PRIMARY KEY,
-      case_number TEXT NOT NULL,
-      title TEXT NOT NULL,
-      summary TEXT NOT NULL,
-      category TEXT NOT NULL DEFAULT 'whatsapp',
-      judge_persona TEXT NOT NULL DEFAULT 'supreme',
-      raw_correspondence TEXT,
-      parsed_messages JSONB NOT NULL DEFAULT '[]'::jsonb,
-      party_a_name TEXT NOT NULL DEFAULT 'Party A',
-      party_b_name TEXT NOT NULL DEFAULT 'Party B',
-      submitter_role TEXT NOT NULL DEFAULT 'Party A',
-      image_data_url TEXT,
-      image_caption TEXT,
-      status TEXT NOT NULL DEFAULT 'deliberating',
-      conversation_id TEXT,
-      appeal_code TEXT UNIQUE NOT NULL,
-      is_public BOOLEAN NOT NULL DEFAULT true,
-      verdict_winner TEXT,
-      verdict_headline TEXT,
-      fault_pct_a INTEGER,
-      fault_pct_b INTEGER,
-      verdict_reasoning TEXT,
-      ordered_remedy TEXT,
-      golden_quote TEXT,
-      verdict_issued_at BIGINT,
-      created_at BIGINT NOT NULL,
-      updated_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_cases_conversation_id ON cases(conversation_id);
-    CREATE INDEX IF NOT EXISTS idx_cases_appeal_code ON cases(appeal_code);
-    CREATE INDEX IF NOT EXISTS idx_cases_created_at ON cases(created_at DESC);
-
-    CREATE TABLE IF NOT EXISTS case_findings (
-      id TEXT PRIMARY KEY,
-      case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-      finding_type TEXT NOT NULL,
-      attributed_to TEXT NOT NULL,
-      statement TEXT NOT NULL,
-      quote_or_proof TEXT,
-      impact TEXT NOT NULL DEFAULT 'significant',
-      created_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_case_findings_case_id ON case_findings(case_id);
-
-    CREATE TABLE IF NOT EXISTS case_research (
-      id TEXT PRIMARY KEY,
-      case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-      query TEXT NOT NULL,
-      fact_summary TEXT NOT NULL,
-      source_title TEXT,
-      source_url TEXT,
-      created_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_case_research_case_id ON case_research(case_id);
-
-    CREATE TABLE IF NOT EXISTS case_exhibits (
-      id TEXT PRIMARY KEY,
-      case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-      exhibit_label TEXT NOT NULL,
-      submitted_by TEXT NOT NULL,
-      party_side TEXT NOT NULL DEFAULT 'Party A',
-      kind TEXT NOT NULL DEFAULT 'whatsapp_log',
-      title TEXT NOT NULL,
-      content TEXT,
-      image_url TEXT,
-      created_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_case_exhibits_case_id ON case_exhibits(case_id);
-
-    CREATE TABLE IF NOT EXISTS case_participants (
-      id TEXT PRIMARY KEY,
-      case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'Petitioner',
-      public_sign_key TEXT,
-      joined_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_case_participants_case_id ON case_participants(case_id);
-  `);
-
-  // Seed initial public docket cases if table is empty
-  const countRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM cases`);
-  if ((countRes.rows[0]?.cnt ?? 0) === 0) {
-    await seedInitialCases(pool);
-  }
-}
-
-async function seedInitialCases(pool: Pool) {
+async function seedInitialCases(db: D1Database): Promise<void> {
   const now = Date.now();
   const seeds = [
     {
@@ -239,6 +158,7 @@ async function seedInitialCases(pool: Pool) {
         "Wait why would I pay $450 for a bed I'm not sleeping in?? You guys still get the whole villa and now you each get a bigger room.",
       findings: [
         {
+          id: "seed-finding-lisbon-1",
           findingType: "admission",
           attributedTo: "Omer",
           statement:
@@ -247,6 +167,7 @@ async function seedInitialCases(pool: Pool) {
           impact: "damning",
         },
         {
+          id: "seed-finding-lisbon-2",
           findingType: "etiquette_breach",
           attributedTo: "Omer",
           statement:
@@ -257,6 +178,7 @@ async function seedInitialCases(pool: Pool) {
       ],
       research: [
         {
+          id: "seed-research-lisbon-1",
           query: "group travel etiquette non refundable airbnb cancellation who pays",
           factSummary:
             "Standard group travel precedent and small-claims promissory estoppel hold that once a participant agrees to a non-refundable lodging split, their share remains owed upon cancellation unless a replacement occupant is secured.",
@@ -296,19 +218,23 @@ async function seedInitialCases(pool: Pool) {
         "Honestly doing itemized math at a birthday dinner is super tacky. You knew it was a nice spot when you came.",
       findings: [
         {
+          id: "seed-finding-salad-1",
           findingType: "receipt",
           attributedTo: "Maya",
           statement:
             "Maya consumed $22 of food, zero alcohol, and contributed $15 toward the birthday guest of honor ($43 total).",
-          quoteOrProof: "I'm happy to chip in $15 toward Chloe's meal + $28 for my salad & tax/tip ($43 total)",
+          quoteOrProof:
+            "I'm happy to chip in $15 toward Chloe's meal + $28 for my salad & tax/tip ($43 total)",
           impact: "exonerating",
         },
         {
+          id: "seed-finding-salad-2",
           findingType: "contradiction",
           attributedTo: "Liam",
           statement:
             "Liam unilaterally ordered 'table' ribeyes and 3 margarita pitchers without table-wide consent, then weaponized 'birthday etiquette' to force a 445% markup on Maya.",
-          quoteOrProof: "We ordered 3 pitchers of spicy margaritas and truffle ribeyes for the table",
+          quoteOrProof:
+            "We ordered 3 pitchers of spicy margaritas and truffle ribeyes for the table",
           impact: "damning",
         },
       ],
@@ -316,90 +242,123 @@ async function seedInitialCases(pool: Pool) {
     },
   ];
 
+  const statements: D1PreparedStatement[] = [];
   for (const s of seeds) {
     const parsed = parseWhatsAppCorrespondence(s.rawCorrespondence);
-    await pool.query(
-      `INSERT INTO cases (
-        id, case_number, title, summary, category, judge_persona,
-        raw_correspondence, parsed_messages, party_a_name, party_b_name,
-        submitter_role, status, appeal_code, is_public,
-        verdict_winner, verdict_headline, fault_pct_a, fault_pct_b,
-        verdict_reasoning, ordered_remedy, golden_quote, verdict_issued_at,
-        created_at, updated_at
-      ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23
-      ) ON CONFLICT (id) DO NOTHING`,
-      [
-        s.id,
-        s.caseNumber,
-        s.title,
-        s.summary,
-        s.category,
-        s.judgePersona,
-        s.rawCorrespondence,
-        JSON.stringify(parsed.messages),
-        s.partyAName,
-        s.partyBName,
-        s.submitterRole,
-        s.status,
-        s.appealCode,
-        s.verdictWinner,
-        s.verdictHeadline,
-        s.faultPctA,
-        s.faultPctB,
-        s.verdictReasoning,
-        s.orderedRemedy,
-        s.goldenQuote,
-        now - 3600_000,
-        now - 7200_000,
-        now - 3600_000,
-      ]
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO cases (
+            id, case_number, title, summary, category, judge_persona,
+            raw_correspondence, parsed_messages, party_a_name, party_b_name,
+            submitter_role, status, appeal_code, is_public,
+            verdict_winner, verdict_headline, fault_pct_a, fault_pct_b,
+            verdict_reasoning, ordered_remedy, golden_quote, verdict_issued_at,
+            created_at, updated_at
+          ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          )`
+        )
+        .bind(
+          s.id,
+          s.caseNumber,
+          s.title,
+          s.summary,
+          s.category,
+          s.judgePersona,
+          s.rawCorrespondence,
+          JSON.stringify(parsed.messages),
+          s.partyAName,
+          s.partyBName,
+          s.submitterRole,
+          s.status,
+          s.appealCode,
+          s.verdictWinner,
+          s.verdictHeadline,
+          s.faultPctA,
+          s.faultPctB,
+          s.verdictReasoning,
+          s.orderedRemedy,
+          s.goldenQuote,
+          now - 3600_000,
+          now - 7200_000,
+          now - 3600_000
+        )
     );
 
     for (const f of s.findings) {
-      await pool.query(
-        `INSERT INTO case_findings (id, case_id, finding_type, attributed_to, statement, quote_or_proof, impact, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [
-          randomUUID(),
-          s.id,
-          f.findingType,
-          f.attributedTo,
-          f.statement,
-          f.quoteOrProof,
-          f.impact,
-          now - 5000_000,
-        ]
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO case_findings (id, case_id, finding_type, attributed_to, statement, quote_or_proof, impact, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            f.id,
+            s.id,
+            f.findingType,
+            f.attributedTo,
+            f.statement,
+            f.quoteOrProof,
+            f.impact,
+            now - 5000_000
+          )
       );
     }
 
     for (const r of s.research) {
-      await pool.query(
-        `INSERT INTO case_research (id, case_id, query, fact_summary, source_title, source_url, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          randomUUID(),
-          s.id,
-          r.query,
-          r.factSummary,
-          r.sourceTitle,
-          r.sourceUrl,
-          now - 4500_000,
-        ]
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO case_research (id, case_id, query, fact_summary, source_title, source_url, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            r.id,
+            s.id,
+            r.query,
+            r.factSummary,
+            r.sourceTitle,
+            r.sourceUrl,
+            now - 4500_000
+          )
       );
     }
   }
+
+  await db.batch(statements);
 }
 
-export async function ensureDb(): Promise<Pool> {
-  if (!globalForPg.schemaInitialized) {
-    globalForPg.schemaInitialized = initSchema().catch((err) => {
-      globalForPg.schemaInitialized = undefined;
+async function initSeedIfEmpty(db: D1Database): Promise<void> {
+  const row = await db.prepare(`SELECT COUNT(*) AS cnt FROM cases`).first<{ cnt: number }>();
+  if (Number(row?.cnt ?? 0) === 0) {
+    await seedInitialCases(db);
+  }
+}
+
+export async function ensureDb(): Promise<D1Database> {
+  const db = getD1Database();
+  if (!globalForD1.judgeSeeded) {
+    globalForD1.judgeSeeded = initSeedIfEmpty(db).catch((err) => {
+      globalForD1.judgeSeeded = undefined;
       throw err;
     });
   }
-  await globalForPg.schemaInitialized;
-  return getPool();
+  await globalForD1.judgeSeeded;
+  return db;
+}
+
+function parseParsedMessages(raw: unknown): ParsedChatMessage[] {
+  if (Array.isArray(raw)) return raw as ParsedChatMessage[];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as ParsedChatMessage[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 function mapCaseRow(
@@ -417,7 +376,7 @@ function mapCaseRow(
     category: row.category,
     judgePersona: row.judge_persona,
     rawCorrespondence: row.raw_correspondence ?? undefined,
-    parsedMessages: Array.isArray(row.parsed_messages) ? row.parsed_messages : [],
+    parsedMessages: parseParsedMessages(row.parsed_messages),
     partyAName: row.party_a_name,
     partyBName: row.party_b_name,
     submitterRole: row.submitter_role,
@@ -429,12 +388,20 @@ function mapCaseRow(
     isPublic: Boolean(row.is_public),
     verdictWinner: row.verdict_winner ?? undefined,
     verdictHeadline: row.verdict_headline ?? undefined,
-    faultPctA: row.fault_pct_a !== null && row.fault_pct_a !== undefined ? Number(row.fault_pct_a) : undefined,
-    faultPctB: row.fault_pct_b !== null && row.fault_pct_b !== undefined ? Number(row.fault_pct_b) : undefined,
+    faultPctA:
+      row.fault_pct_a !== null && row.fault_pct_a !== undefined
+        ? Number(row.fault_pct_a)
+        : undefined,
+    faultPctB:
+      row.fault_pct_b !== null && row.fault_pct_b !== undefined
+        ? Number(row.fault_pct_b)
+        : undefined,
     verdictReasoning: row.verdict_reasoning ?? undefined,
     orderedRemedy: row.ordered_remedy ?? undefined,
     goldenQuote: row.golden_quote ?? undefined,
-    verdictIssuedAt: row.verdict_issued_at ? Number(row.verdict_issued_at) : undefined,
+    verdictIssuedAt: row.verdict_issued_at
+      ? Number(row.verdict_issued_at)
+      : undefined,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     findings,
@@ -445,42 +412,71 @@ function mapCaseRow(
 }
 
 export async function getCaseById(caseId: string): Promise<CaseRecord | null> {
-  const pool = await ensureDb();
-  const res = await pool.query(`SELECT * FROM cases WHERE id = $1`, [caseId]);
-  if (res.rows.length === 0) return null;
-  return populateCaseRelations(pool, res.rows[0]);
+  const db = await ensureDb();
+  const row = await db
+    .prepare(`SELECT * FROM cases WHERE id = ?`)
+    .bind(caseId)
+    .first<Record<string, any>>();
+  if (!row) return null;
+  return populateCaseRelations(db, row);
 }
 
-export async function getCaseByConversationId(conversationId: string): Promise<CaseRecord | null> {
-  const pool = await ensureDb();
-  const res = await pool.query(
-    `SELECT * FROM cases WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1`,
-    [conversationId]
-  );
-  if (res.rows.length === 0) return null;
-  return populateCaseRelations(pool, res.rows[0]);
+export async function getCaseByConversationId(
+  conversationId: string
+): Promise<CaseRecord | null> {
+  const db = await ensureDb();
+  const row = await db
+    .prepare(
+      `SELECT * FROM cases WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1`
+    )
+    .bind(conversationId)
+    .first<Record<string, any>>();
+  if (!row) return null;
+  return populateCaseRelations(db, row);
 }
 
-export async function getCaseByAppealCode(appealCode: string): Promise<CaseRecord | null> {
-  const pool = await ensureDb();
-  const res = await pool.query(
-    `SELECT * FROM cases WHERE UPPER(appeal_code) = UPPER($1) LIMIT 1`,
-    [appealCode.trim()]
-  );
-  if (res.rows.length === 0) return null;
-  return populateCaseRelations(pool, res.rows[0]);
+export async function getCaseByAppealCode(
+  appealCode: string
+): Promise<CaseRecord | null> {
+  const db = await ensureDb();
+  const row = await db
+    .prepare(`SELECT * FROM cases WHERE UPPER(appeal_code) = UPPER(?) LIMIT 1`)
+    .bind(appealCode.trim())
+    .first<Record<string, any>>();
+  if (!row) return null;
+  return populateCaseRelations(db, row);
 }
 
-async function populateCaseRelations(pool: Pool, caseRow: Record<string, any>): Promise<CaseRecord> {
+async function populateCaseRelations(
+  db: D1Database,
+  caseRow: Record<string, any>
+): Promise<CaseRecord> {
   const caseId = caseRow.id;
-  const [findingsRes, researchRes, exhibitsRes, participantsRes] = await Promise.all([
-    pool.query(`SELECT * FROM case_findings WHERE case_id = $1 ORDER BY created_at ASC`, [caseId]),
-    pool.query(`SELECT * FROM case_research WHERE case_id = $1 ORDER BY created_at ASC`, [caseId]),
-    pool.query(`SELECT * FROM case_exhibits WHERE case_id = $1 ORDER BY created_at ASC`, [caseId]),
-    pool.query(`SELECT * FROM case_participants WHERE case_id = $1 ORDER BY joined_at ASC`, [caseId]),
-  ]);
+  const [findingsRes, researchRes, exhibitsRes, participantsRes] =
+    await db.batch<Record<string, any>>([
+      db
+        .prepare(
+          `SELECT * FROM case_findings WHERE case_id = ? ORDER BY created_at ASC`
+        )
+        .bind(caseId),
+      db
+        .prepare(
+          `SELECT * FROM case_research WHERE case_id = ? ORDER BY created_at ASC`
+        )
+        .bind(caseId),
+      db
+        .prepare(
+          `SELECT * FROM case_exhibits WHERE case_id = ? ORDER BY created_at ASC`
+        )
+        .bind(caseId),
+      db
+        .prepare(
+          `SELECT * FROM case_participants WHERE case_id = ? ORDER BY joined_at ASC`
+        )
+        .bind(caseId),
+    ]);
 
-  const findings: CaseFindingRow[] = findingsRes.rows.map((r) => ({
+  const findings: CaseFindingRow[] = (findingsRes.results || []).map((r) => ({
     id: r.id,
     caseId: r.case_id,
     findingType: r.finding_type,
@@ -491,7 +487,7 @@ async function populateCaseRelations(pool: Pool, caseRow: Record<string, any>): 
     createdAt: Number(r.created_at),
   }));
 
-  const research: CaseResearchRow[] = researchRes.rows.map((r) => ({
+  const research: CaseResearchRow[] = (researchRes.results || []).map((r) => ({
     id: r.id,
     caseId: r.case_id,
     query: r.query,
@@ -501,7 +497,7 @@ async function populateCaseRelations(pool: Pool, caseRow: Record<string, any>): 
     createdAt: Number(r.created_at),
   }));
 
-  const exhibits: CaseExhibitRow[] = exhibitsRes.rows.map((r) => ({
+  const exhibits: CaseExhibitRow[] = (exhibitsRes.results || []).map((r) => ({
     id: r.id,
     caseId: r.case_id,
     exhibitLabel: r.exhibit_label,
@@ -514,23 +510,29 @@ async function populateCaseRelations(pool: Pool, caseRow: Record<string, any>): 
     createdAt: Number(r.created_at),
   }));
 
-  const participants: CaseParticipantRow[] = participantsRes.rows.map((r) => ({
-    id: r.id,
-    caseId: r.case_id,
-    name: r.name,
-    role: r.role,
-    publicSignKey: r.public_sign_key ?? undefined,
-    joinedAt: Number(r.joined_at),
-  }));
+  const participants: CaseParticipantRow[] = (participantsRes.results || []).map(
+    (r) => ({
+      id: r.id,
+      caseId: r.case_id,
+      name: r.name,
+      role: r.role,
+      publicSignKey: r.public_sign_key ?? undefined,
+      joinedAt: Number(r.joined_at),
+    })
+  );
 
   return mapCaseRow(caseRow, findings, research, exhibits, participants);
 }
 
 export async function listPublicCases(limit = 20): Promise<CaseRecord[]> {
-  const pool = await ensureDb();
-  const res = await pool.query(
-    `SELECT * FROM cases WHERE is_public = true ORDER BY created_at DESC LIMIT $1`,
-    [limit]
+  const db = await ensureDb();
+  const res = await db
+    .prepare(
+      `SELECT * FROM cases WHERE is_public = 1 ORDER BY created_at DESC LIMIT ?`
+    )
+    .bind(limit)
+    .all<Record<string, any>>();
+  return Promise.all(
+    (res.results || []).map((row) => populateCaseRelations(db, row))
   );
-  return Promise.all(res.rows.map((row) => populateCaseRelations(pool, row)));
 }

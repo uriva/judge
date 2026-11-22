@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac, randomUUID } from "crypto";
+import { createHmac } from "node:crypto";
 import {
   ensureDb,
   getCaseByConversationId,
@@ -9,14 +9,15 @@ import {
 import { TOOL_NAMES } from "@/lib/judge-tools";
 import { buildJudgeConversationContext } from "@/lib/judge-prompt";
 
-const PROMPT2BOT_WEBHOOK_SECRET =
-  process.env.PROMPT2BOT_WEBHOOK_SECRET || "3f3880f7-e058-4b0e-919f-75f4f58776e3";
-const PROMPT2BOT_API_TOKEN =
-  process.env.PROMPT2BOT_API_TOKEN || "p2b_95a4a7fd33ae84a54a2cb205c491675409d6a54a";
-
-const secretsToTry = [PROMPT2BOT_WEBHOOK_SECRET, PROMPT2BOT_API_TOKEN].filter(
-  Boolean
-);
+function getSecretsToTry(): string[] {
+  const webhookSecret =
+    process.env.PROMPT2BOT_WEBHOOK_SECRET ||
+    "3f3880f7-e058-4b0e-919f-75f4f58776e3";
+  const apiToken =
+    process.env.PROMPT2BOT_API_TOKEN ||
+    "p2b_95a4a7fd33ae84a54a2cb205c491675409d6a54a";
+  return [webhookSecret, apiToken].filter(Boolean);
+}
 
 interface SignedToolPayload<T> {
   payload: {
@@ -44,7 +45,7 @@ function verifySignature<T>(body: SignedToolPayload<T>) {
   const signature = body.signature;
 
   let verified = false;
-  for (const sec of secretsToTry) {
+  for (const sec of getSecretsToTry()) {
     const computed = createHmac("sha256", sec).update(payloadStr).digest("hex");
     if (computed === signature) {
       verified = true;
@@ -119,7 +120,7 @@ export async function POST(
       });
     }
 
-    const pool = await ensureDb();
+    const db = await ensureDb();
 
     // 2. LOG FINDING OF FACT
     if (tool === TOOL_NAMES.LOG_FINDING) {
@@ -131,7 +132,7 @@ export async function POST(
         );
       }
 
-      const findingId = randomUUID();
+      const findingId = globalThis.crypto.randomUUID();
       const findingType = toolParams.findingType || "admission";
       const attributedTo = toolParams.attributedTo || targetCase.partyAName;
       const statement = String(toolParams.statement || "").trim();
@@ -141,24 +142,25 @@ export async function POST(
       const impact = toolParams.impact || "significant";
       const now = Date.now();
 
-      await pool.query(
-        `INSERT INTO case_findings (id, case_id, finding_type, attributed_to, statement, quote_or_proof, impact, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          findingId,
-          targetCase.id,
-          findingType,
-          attributedTo,
-          statement,
-          quoteOrProof,
-          impact,
-          now,
-        ]
-      );
-
-      await pool.query(`UPDATE cases SET updated_at = $1 WHERE id = $2`, [
-        now,
-        targetCase.id,
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO case_findings (id, case_id, finding_type, attributed_to, statement, quote_or_proof, impact, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            findingId,
+            targetCase.id,
+            findingType,
+            attributedTo,
+            statement,
+            quoteOrProof,
+            impact,
+            now
+          ),
+        db
+          .prepare(`UPDATE cases SET updated_at = ? WHERE id = ?`)
+          .bind(now, targetCase.id),
       ]);
 
       return NextResponse.json({
@@ -179,7 +181,7 @@ export async function POST(
         );
       }
 
-      const researchId = randomUUID();
+      const researchId = globalThis.crypto.randomUUID();
       const query = String(toolParams.query || "").trim();
       const factSummary = String(toolParams.factSummary || "").trim();
       const sourceTitle = toolParams.sourceTitle
@@ -190,23 +192,24 @@ export async function POST(
         : null;
       const now = Date.now();
 
-      await pool.query(
-        `INSERT INTO case_research (id, case_id, query, fact_summary, source_title, source_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          researchId,
-          targetCase.id,
-          query,
-          factSummary,
-          sourceTitle,
-          sourceUrl,
-          now,
-        ]
-      );
-
-      await pool.query(`UPDATE cases SET updated_at = $1 WHERE id = $2`, [
-        now,
-        targetCase.id,
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO case_research (id, case_id, query, fact_summary, source_title, source_url, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            researchId,
+            targetCase.id,
+            query,
+            factSummary,
+            sourceTitle,
+            sourceUrl,
+            now
+          ),
+        db
+          .prepare(`UPDATE cases SET updated_at = ? WHERE id = ?`)
+          .bind(now, targetCase.id),
       ]);
 
       return NextResponse.json({
@@ -233,8 +236,7 @@ export async function POST(
       const rawA = Number(toolParams.faultPctA ?? 50);
       const rawB = Number(toolParams.faultPctB ?? 100 - rawA);
       const total = rawA + rawB;
-      const faultPctA =
-        total > 0 ? Math.round((rawA / total) * 100) : 50;
+      const faultPctA = total > 0 ? Math.round((rawA / total) * 100) : 50;
       const faultPctB = 100 - faultPctA;
 
       const verdictWinner = String(
@@ -265,23 +267,25 @@ export async function POST(
         tool === TOOL_NAMES.AMEND_VERDICT ? "final_verdict" : "verdict_issued";
       const now = Date.now();
 
-      await pool.query(
-        `UPDATE cases
-         SET status = $1,
-             verdict_winner = $2,
-             verdict_headline = $3,
-             fault_pct_a = $4,
-             fault_pct_b = $5,
-             verdict_reasoning = $6,
-             ordered_remedy = $7,
-             golden_quote = COALESCE($8, golden_quote),
-             verdict_issued_at = $9,
-             updated_at = $9,
-             title = $10,
-             party_a_name = $11,
-             party_b_name = $12
-         WHERE id = $13`,
-        [
+      await db
+        .prepare(
+          `UPDATE cases
+           SET status = ?,
+               verdict_winner = ?,
+               verdict_headline = ?,
+               fault_pct_a = ?,
+               fault_pct_b = ?,
+               verdict_reasoning = ?,
+               ordered_remedy = ?,
+               golden_quote = COALESCE(?, golden_quote),
+               verdict_issued_at = ?,
+               updated_at = ?,
+               title = ?,
+               party_a_name = ?,
+               party_b_name = ?
+           WHERE id = ?`
+        )
+        .bind(
           newStatus,
           verdictWinner,
           verdictHeadline,
@@ -291,12 +295,13 @@ export async function POST(
           orderedRemedy,
           goldenQuote,
           now,
+          now,
           updatedTitle,
           updatedPartyA,
           updatedPartyB,
-          targetCase.id,
-        ]
-      );
+          targetCase.id
+        )
+        .run();
 
       return NextResponse.json({
         success: true,
@@ -306,8 +311,8 @@ export async function POST(
         verdictWinner,
         verdictHeadline,
         faultSplit: {
-          [targetCase.partyAName]: `${faultPctA}%`,
-          [targetCase.partyBName]: `${faultPctB}%`,
+          [updatedPartyA]: `${faultPctA}%`,
+          [updatedPartyB]: `${faultPctB}%`,
         },
         orderedRemedy,
         message: `Official Verdict recorded on Docket ${targetCase.caseNumber}. The Verdict Banner and Blame Meter are now live for the parties.`,

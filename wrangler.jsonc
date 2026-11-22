@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "judge",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "no_bundle": true,
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": ["**/*.js"]
+    }
+  ],
+  "build": {
+    "command": "node scripts/build-worker.mjs"
+  },
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/case/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "judge-db",
+      "database_id": "d464ff31-0145-4c00-a9d5-2a13884d2541",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "BASE_URL": "https://judge.uriv.me",
+    "PROMPT2BOT_BOT_ID": "ddfea796-534c-4eb9-b824-d729dfe1f31c"
+  },
+  "routes": [
+    {
+      "pattern": "judge.uriv.me",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

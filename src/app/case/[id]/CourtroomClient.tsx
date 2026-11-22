@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
@@ -59,8 +60,18 @@ interface CourtroomClientProps {
 }
 
 export default function CourtroomClient({
-  caseIdOrCode,
+  caseIdOrCode: rawCaseIdOrCode,
 }: CourtroomClientProps) {
+  const pathname = usePathname();
+  const caseIdOrCode =
+    rawCaseIdOrCode === "_"
+      ? decodeURIComponent(
+          (pathname || (typeof window !== "undefined" ? window.location.pathname : ""))
+            .split("/")
+            .filter(Boolean)
+            .pop() || rawCaseIdOrCode
+        )
+      : rawCaseIdOrCode;
   const [caseData, setCaseData] = useState<CaseRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [credentials, setCredentials] = useState<Credentials | null>(
@@ -370,7 +381,7 @@ export default function CourtroomClient({
   const caseUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/case/${caseData.id}`
-      : `https://judge-khaki-sigma.vercel.app/case/${caseData.id}`;
+      : `https://judge.uriv.me/case/${caseData.id}`;
 
   const handleShareToWhatsApp = () => {
     const text = hasVerdict
