@@ -4,6 +4,8 @@ import {
   ensureDb,
   getCaseByAppealCode,
   getCaseById,
+  getConversationIdForCaseAndKey,
+  linkCaseConversation,
 } from "@/lib/db";
 
 function getWebhookSecret(): string {
@@ -27,7 +29,7 @@ function parseDataUrl(dataUrl?: string | null): {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -39,7 +41,14 @@ export async function GET(
     if (!caseRecord) {
       return NextResponse.json({ error: "Case not found" }, { status: 404 });
     }
-    return NextResponse.json({ case: caseRecord });
+    const key = new URL(req.url).searchParams.get("key")?.trim();
+    const myConversationId = key
+      ? await getConversationIdForCaseAndKey(caseRecord.id, key)
+      : null;
+    return NextResponse.json({
+      case: caseRecord,
+      ...(myConversationId ? { myConversationId } : {}),
+    });
   } catch (err: any) {
     console.error("[GET /api/cases/[id]] Error:", err);
     return NextResponse.json(
@@ -73,6 +82,9 @@ export async function PATCH(
     // 1. Link Alice & Bot conversationId to Case
     if (action === "link_conversation") {
       const conversationId = String(body.conversationId || "").trim();
+      const publicSignKey = body.publicSignKey
+        ? String(body.publicSignKey).trim()
+        : undefined;
       if (!conversationId) {
         return NextResponse.json(
           { error: "conversationId is required" },
@@ -80,10 +92,15 @@ export async function PATCH(
         );
       }
 
-      await db
-        .prepare(`UPDATE cases SET conversation_id = ?, updated_at = ? WHERE id = ?`)
-        .bind(conversationId, now, existing.id)
-        .run();
+      const isSeedCase = existing.id.startsWith("seed-case-");
+      const setPrimary = !isSeedCase && !existing.conversationId;
+      await linkCaseConversation({
+        caseId: existing.id,
+        conversationId,
+        publicSignKey,
+        setPrimary,
+        now,
+      });
 
       if (body.triggerJudge) {
         const inlineImg = parseDataUrl(existing.imageDataUrl);
@@ -152,12 +169,15 @@ export async function PATCH(
           .bind(now, existing.id),
       ]);
 
-      if (existing.conversationId) {
+      const exhibitConvId =
+        (body.conversationId ? String(body.conversationId).trim() : "") ||
+        existing.conversationId;
+      if (exhibitConvId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
           secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
-          targetConversationId: existing.conversationId,
+          targetConversationId: exhibitConvId,
           context: `COURT CLERK NOTICE: New evidence [${label}: "${title}"] was just submitted to the Docket by ${submittedBy} (${partySide}).${
             content ? ` Details: "${content}".` : ""
           } Examine this new exhibit, log a finding via log_finding, and if it changes who is right or your reasoning, call amend_verdict or issue_verdict and announce your response in chat.`,
@@ -247,12 +267,15 @@ export async function PATCH(
 
       await db.batch(statements);
 
-      if (existing.conversationId) {
+      const appealConvId =
+        (body.conversationId ? String(body.conversationId).trim() : "") ||
+        existing.conversationId;
+      if (appealConvId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
           secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
-          targetConversationId: existing.conversationId,
+          targetConversationId: appealConvId,
           context: `APPELLATE COURT NOTICE: Counterparty ${appellantName} has answered the Court Summons and filed an Official Appeal / Counter-Testimony on Docket ${existing.caseNumber}: "${testimony}". Evaluate ${appellantName}'s defense against the existing record, call log_finding for any new facts, and call amend_verdict to either UPHOLD your original binary verdict or OVERTURN it, explaining your full reasoning and why. Address both ${existing.partyAName} and ${appellantName} in the courtroom chat.`,
           ...(inlineImg
             ? {

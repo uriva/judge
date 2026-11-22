@@ -3,6 +3,7 @@
 import {
   createConversation,
   createIdentity,
+  getConversationInfo,
   getConversationKey,
   sendMessage,
   uploadAttachment,
@@ -37,15 +38,38 @@ export const storeLocalCredentials = (credentials: Credentials) => {
   }
 };
 
+let pendingIdentityPromise: Promise<Credentials> | null = null;
+
 export const ensureAliceIdentity = async (
   displayName: string = "Petitioner"
 ): Promise<Credentials> => {
   const existing = loadLocalCredentials();
   if (existing) return existing;
 
-  const created = await createIdentity(displayName);
-  storeLocalCredentials(created);
-  return created;
+  if (!pendingIdentityPromise) {
+    pendingIdentityPromise = createIdentity(displayName)
+      .then((created) => {
+        storeLocalCredentials(created);
+        return created;
+      })
+      .finally(() => {
+        pendingIdentityPromise = null;
+      });
+  }
+
+  return pendingIdentityPromise;
+};
+
+export const hasConversationAccess = async (
+  conversationId: string,
+  credentials: Credentials
+): Promise<boolean> => {
+  try {
+    const res = await getConversationInfo(conversationId, credentials);
+    return "conversationInfo" in res;
+  } catch {
+    return false;
+  }
 };
 
 export const createCaseConversation = async ({

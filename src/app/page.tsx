@@ -15,7 +15,11 @@ import {
   createCaseConversation,
   sendOpeningCaseBrief,
 } from "@/lib/alice-and-bot";
-import { getLocalCaseIds, saveLocalCaseId } from "@/lib/case-storage";
+import {
+  getLocalCaseIds,
+  saveLocalCaseConversation,
+  saveLocalCaseId,
+} from "@/lib/case-storage";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -167,12 +171,18 @@ export default function HomePage() {
       });
 
       if ("conversationId" in convRes && convRes.conversationId) {
+        saveLocalCaseConversation(
+          createdCase.id,
+          creds.publicSignKey,
+          convRes.conversationId
+        );
         await fetch(`/api/cases/${createdCase.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "link_conversation",
             conversationId: convRes.conversationId,
+            publicSignKey: creds.publicSignKey,
             triggerJudge: false,
           }),
         });
