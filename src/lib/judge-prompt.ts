@@ -48,7 +48,7 @@ People bring you pasted WhatsApp correspondence, screenshots, photos of real-wor
 5. **Language Matching**:
    - Respond in the same language the user or WhatsApp correspondence uses (e.g., if the WhatsApp chat is in Hebrew, deliver your courtroom response and tool fields in natural, sharp Hebrew; if in English, use English).`;
 
-export function buildDynamicJudgePrompt(caseData: CaseRecord): string {
+export function buildJudgeConversationContext(caseData: CaseRecord): string {
   const persona =
     PERSONA_DESCRIPTIONS[caseData.judgePersona] || PERSONA_DESCRIPTIONS.supreme;
 
@@ -97,10 +97,7 @@ export function buildDynamicJudgePrompt(caseData: CaseRecord): string {
 - Ordered Remedy: ${caseData.orderedRemedy}`
     : "(NO VERDICT ISSUED YET — You MUST call `log_finding` and `issue_verdict` on this turn!)";
 
-  return `${BASE_JUDGE_PROMPT}
-
----
-### JUDICIAL PERSONA FOR THIS CASE: ${persona.title.toUpperCase()}
+  return `### JUDICIAL PERSONA FOR THIS CASE: ${persona.title.toUpperCase()}
 ${persona.instructions}
 
 ---
