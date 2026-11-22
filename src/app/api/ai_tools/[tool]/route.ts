@@ -7,7 +7,7 @@ import {
   type CaseRecord,
 } from "@/lib/db";
 import { TOOL_NAMES } from "@/lib/judge-tools";
-import { BASE_JUDGE_PROMPT, buildDynamicJudgePrompt } from "@/lib/judge-prompt";
+import { buildJudgeConversationContext } from "@/lib/judge-prompt";
 
 const PROMPT2BOT_WEBHOOK_SECRET =
   process.env.PROMPT2BOT_WEBHOOK_SECRET || "3f3880f7-e058-4b0e-919f-75f4f58776e3";
@@ -100,7 +100,6 @@ export async function POST(
     if (tool === TOOL_NAMES.REMOTE_CONFIG) {
       if (!convId) {
         return NextResponse.json({
-          prompt: BASE_JUDGE_PROMPT,
           timezoneIANA: "UTC",
         });
       }
@@ -108,13 +107,14 @@ export async function POST(
       const activeCase = await getCaseByConversationId(convId);
       if (!activeCase) {
         return NextResponse.json({
-          prompt: `${BASE_JUDGE_PROMPT}\n\nNote: Courtroom session active. If the user pastes a WhatsApp chat or describes a dispute directly in chat, analyze it and deliver a decisive judicial ruling.`,
+          conversationContext:
+            "Note: Courtroom session active. If the user pastes a WhatsApp chat or describes a dispute directly in chat, analyze it and deliver a decisive judicial ruling.",
           timezoneIANA: "UTC",
         });
       }
 
       return NextResponse.json({
-        prompt: buildDynamicJudgePrompt(activeCase),
+        conversationContext: buildJudgeConversationContext(activeCase),
         timezoneIANA: "UTC",
       });
     }
