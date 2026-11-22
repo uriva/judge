@@ -107,10 +107,9 @@ export interface CaseRecord {
   conversationId?: string;
   appealCode: string;
   isPublic: boolean;
+  partyAIsRight?: boolean;
   verdictWinner?: string;
   verdictHeadline?: string;
-  faultPctA?: number;
-  faultPctB?: number;
   verdictReasoning?: string;
   orderedRemedy?: string;
   goldenQuote?: string;
@@ -121,6 +120,26 @@ export interface CaseRecord {
   research: CaseResearchRow[];
   exhibits: CaseExhibitRow[];
   participants: CaseParticipantRow[];
+}
+
+export function getVerdictSides(caseData: CaseRecord): {
+  winner: string;
+  loser: string;
+  partyAIsRight: boolean;
+} | null {
+  if (!caseData.verdictHeadline && caseData.partyAIsRight === undefined) {
+    return null;
+  }
+  const partyAIsRight =
+    caseData.partyAIsRight !== undefined
+      ? caseData.partyAIsRight
+      : caseData.verdictWinner?.toLowerCase() ===
+        caseData.partyAName.toLowerCase();
+  return {
+    partyAIsRight,
+    winner: partyAIsRight ? caseData.partyAName : caseData.partyBName,
+    loser: partyAIsRight ? caseData.partyBName : caseData.partyAName,
+  };
 }
 
 async function seedInitialCases(db: D1Database): Promise<void> {
@@ -145,13 +164,12 @@ async function seedInitialCases(db: D1Database): Promise<void> {
 [10/15/26, 09:36] Omer: Wait why would I pay $450 for a bed I'm not sleeping in?? You guys still get the whole villa and now you each get a bigger room.`,
       status: "verdict_issued",
       appealCode: "LISBON",
+      partyAIsRight: true,
       verdictWinner: "Dan",
       verdictHeadline:
         "'Send it 🔥' is a binding contract in every group chat jurisdiction on Earth.",
-      faultPctA: 5,
-      faultPctB: 95,
       verdictReasoning:
-        "The evidentiary record is unambiguous. At 18:14 on October 2, Dan explicitly disclosed the strict non-refundable policy prior to purchase. At 18:15, Omer replied 'Send it 🔥', constituting informed, enthusiastic assent. While the Court extends sympathy to Rocco the dog, a unilateral personal emergency (combined with suspiciously convenient 'work is crazy' padding) does not transfer financial liability onto friends who relied on Omer's commitment to book a 3-bedroom property they otherwise would not have rented.",
+        "Dan is right and Omer is wrong. The evidentiary record is unambiguous: at 18:14 on October 2, Dan explicitly disclosed the strict non-refundable policy prior to purchase, and at 18:15 Omer replied 'Send it 🔥'—constituting informed, enthusiastic assent. Dan booked a 3-bedroom property specifically in reliance on Omer's commitment. While the Court extends sympathy to Rocco the dog, a unilateral personal emergency (padded with 'work is crazy') does not shift a sunk cost onto friends who cannot recover the booking fee. Framing an extra $225 bill per friend as an 'upgrade to a bigger room' only compounds the breach.",
       orderedRemedy:
         "Omer is ordered to transfer the full $450.00 to Dan within 24 hours. If the group finds a last-minute replacement traveler for Omer's room, Omer is entitled to a pro-rata rebate.",
       goldenQuote:
@@ -205,13 +223,12 @@ async function seedInitialCases(db: D1Database): Promise<void> {
 [10/17/26, 11:48 PM] Liam: Honestly doing itemized math at a birthday dinner is super tacky. You knew it was a nice spot when you came.`,
       status: "verdict_issued",
       appealCode: "SALAD7",
+      partyAIsRight: true,
       verdictWinner: "Maya",
       verdictHeadline:
         "You cannot subsidize your truffle ribeye habit on the back of a sober shift-worker's Caesar salad.",
-      faultPctA: 10,
-      faultPctB: 90,
       verdictReasoning:
-        "Equal splitting is a convenience for roughly comparable consumption—not a blank check for high-rollers to socialize the cost of 3 margarita pitchers and shared ribeyes across non-drinkers who left early for work. Maya proactively offered $28 for her $22 salad (covering 27% tax & tip) plus $15 toward the birthday guest's share ($43 total). Calling itemized fairness 'tacky' while trying to extract a $77 alcohol subsidy from a friend is the true breach of dining decorum.",
+        "Maya is right and Liam is wrong. Equal splitting is a social convenience for roughly comparable consumption—not a blank check for high-rollers to socialize three pitchers of spicy margaritas and shared truffle ribeyes across a non-drinker who left early for work. Maya didn't try to dodge the birthday guest's tab either: she proactively offered $28 for her $22 salad (covering 27% tax & tip) plus $15 toward Chloe's meal ($43 total). Weaponizing 'birthday etiquette' to extract an extra $77 alcohol-and-steak subsidy from a friend is the actual breach of dining decorum.",
       orderedRemedy:
         "Maya's $43.00 payment is ruled FULL AND FINAL SATISFACTION of her debt. The remaining $797.00 shall be divided among the 6 ribeye-and-margarita consumers ($132.83 each).",
       goldenQuote:
@@ -252,11 +269,11 @@ async function seedInitialCases(db: D1Database): Promise<void> {
             id, case_number, title, summary, category, judge_persona,
             raw_correspondence, parsed_messages, party_a_name, party_b_name,
             submitter_role, status, appeal_code, is_public,
-            verdict_winner, verdict_headline, fault_pct_a, fault_pct_b,
+            party_a_is_right, verdict_winner, verdict_headline,
             verdict_reasoning, ordered_remedy, golden_quote, verdict_issued_at,
             created_at, updated_at
           ) VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?
           )`
         )
         .bind(
@@ -273,10 +290,9 @@ async function seedInitialCases(db: D1Database): Promise<void> {
           s.submitterRole,
           s.status,
           s.appealCode,
+          s.partyAIsRight ? 1 : 0,
           s.verdictWinner,
           s.verdictHeadline,
-          s.faultPctA,
-          s.faultPctB,
           s.verdictReasoning,
           s.orderedRemedy,
           s.goldenQuote,
@@ -368,6 +384,14 @@ function mapCaseRow(
   exhibits: CaseExhibitRow[] = [],
   participants: CaseParticipantRow[] = []
 ): CaseRecord {
+  const partyAIsRight =
+    row.party_a_is_right !== null && row.party_a_is_right !== undefined
+      ? Boolean(row.party_a_is_right)
+      : row.verdict_winner
+      ? String(row.verdict_winner).toLowerCase() ===
+        String(row.party_a_name).toLowerCase()
+      : undefined;
+
   return {
     id: row.id,
     caseNumber: row.case_number,
@@ -386,16 +410,9 @@ function mapCaseRow(
     conversationId: row.conversation_id ?? undefined,
     appealCode: row.appeal_code,
     isPublic: Boolean(row.is_public),
+    partyAIsRight,
     verdictWinner: row.verdict_winner ?? undefined,
     verdictHeadline: row.verdict_headline ?? undefined,
-    faultPctA:
-      row.fault_pct_a !== null && row.fault_pct_a !== undefined
-        ? Number(row.fault_pct_a)
-        : undefined,
-    faultPctB:
-      row.fault_pct_b !== null && row.fault_pct_b !== undefined
-        ? Number(row.fault_pct_b)
-        : undefined,
     verdictReasoning: row.verdict_reasoning ?? undefined,
     orderedRemedy: row.ordered_remedy ?? undefined,
     goldenQuote: row.golden_quote ?? undefined,

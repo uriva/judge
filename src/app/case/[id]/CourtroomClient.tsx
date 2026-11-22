@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import confetti from "canvas-confetti";
 import { toast } from "sonner";
-import type { CaseRecord } from "@/lib/db";
+import { getVerdictSides, type CaseRecord } from "@/lib/db";
 import {
   ensureAliceIdentity,
   loadLocalCredentials,
@@ -25,22 +25,17 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Gavel,
-  Scale,
   Share2,
   FileText,
   Globe,
-  AlertTriangle,
-  CheckCircle2,
   Upload,
   Copy,
   Check,
   ArrowLeft,
-  Quote,
   Sparkles,
   ExternalLink,
   ShieldAlert,
-  MessageSquareQuote,
+  Scale,
 } from "lucide-react";
 
 const AliceChat = dynamic(() => import("@/components/AliceChat"), {
@@ -209,7 +204,7 @@ export default function CourtroomClient({
             );
           }
           briefLines.push(
-            `\nYour Honor, please analyze the evidence, log your findings of fact, and issue your official verdict and fault split.`
+            `\nYour Honor, please analyze the evidence, log your findings of fact, issue a binary verdict on who is right, and explain your reasoning.`
           );
 
           let imageFile: File | null = null;
@@ -335,16 +330,14 @@ export default function CourtroomClient({
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col bg-background">
+      <div className="flex min-h-screen flex-col bg-white dark:bg-neutral-950">
         <Navbar showNewCaseButton />
-        <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-4">
-          <div className="w-10 h-10 border-3 border-primary border-t-transparent rounded-full animate-spin" />
-          <div className="text-center space-y-1">
-            <h3 className="font-serif font-bold text-xl text-foreground">
-              Convening The Courtroom...
-            </h3>
-            <p className="text-xs font-mono text-muted-foreground">
-              Loading evidentiary record and swearing in The Honorable Judge
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-neutral-900 border-t-transparent dark:border-neutral-100" />
+          <div className="space-y-1 text-center">
+            <h3 className="text-sm font-semibold">Convening the court…</h3>
+            <p className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+              loading the record
             </p>
           </div>
         </div>
@@ -354,18 +347,21 @@ export default function CourtroomClient({
 
   if (!caseData) {
     return (
-      <div className="min-h-screen flex flex-col bg-background">
+      <div className="flex min-h-screen flex-col bg-white dark:bg-neutral-950">
         <Navbar showNewCaseButton />
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-            <Gavel className="w-6 h-6" />
+        <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full border border-neutral-200 text-neutral-400 dark:border-neutral-800">
+            <Scale className="h-5 w-5" />
           </div>
-          <h2 className="font-serif text-2xl font-bold">Case Not Found</h2>
-          <p className="text-xs text-muted-foreground">
-            No case docket matched &ldquo;{caseIdOrCode}&rdquo;. Check your 6-character Summons Code or file a new case.
+          <h2 className="text-lg font-semibold tracking-tight">Case not found</h2>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            Nothing matches &ldquo;{caseIdOrCode}&rdquo;. Check the 6-character
+            summons code, or file a new case.
           </p>
           <Link href="/">
-            <Button className="rounded-xl text-xs">Return to Filing Desk</Button>
+            <Button className="h-9 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200">
+              Back to filing desk
+            </Button>
           </Link>
         </div>
       </div>
@@ -373,8 +369,7 @@ export default function CourtroomClient({
   }
 
   const hasVerdict = Boolean(caseData.verdictHeadline);
-  const faultA = caseData.faultPctA ?? 50;
-  const faultB = caseData.faultPctB ?? 50;
+  const sides = getVerdictSides(caseData);
   const personaInfo =
     PERSONA_DESCRIPTIONS[caseData.judgePersona] || PERSONA_DESCRIPTIONS.supreme;
 
@@ -384,9 +379,10 @@ export default function CourtroomClient({
       : `https://judge.uriv.me/case/${caseData.id}`;
 
   const handleShareToWhatsApp = () => {
-    const text = hasVerdict
-      ? `⚖️ *OFFICIAL AI VERDICT (${caseData.caseNumber})*\n*${caseData.partyAName} v. ${caseData.partyBName}*\n\n🏆 *Prevailing:* ${caseData.verdictWinner}\n📊 *Fault Split:* ${caseData.partyAName} (${faultA}%) | ${caseData.partyBName} (${faultB}%)\n💬 *Ruling:* "${caseData.verdictHeadline}"\n📜 *Order:* ${caseData.orderedRemedy}\n\n👉 View the evidence or file an appeal (Summons Code: ${caseData.appealCode}):\n${caseUrl}`
-      : `⚖️ *COURT SUMMONS (${caseData.caseNumber})*\nI just submitted our dispute (${caseData.title}) to The AI Judge.\n\n👉 Enter the courtroom or submit your defense (Code: ${caseData.appealCode}):\n${caseUrl}`;
+    const text =
+      hasVerdict && sides
+        ? `⚖️ *OFFICIAL AI VERDICT (${caseData.caseNumber})*\n*${caseData.partyAName} v. ${caseData.partyBName}*\n\n✓ *Right:* ${sides.winner}\n✕ *Wrong:* ${sides.loser}\n💬 *Ruling:* "${caseData.verdictHeadline}"\n📜 *Order:* ${caseData.orderedRemedy}\n\n👉 Read the full reasoning or file an appeal (Code: ${caseData.appealCode}):\n${caseUrl}`
+        : `⚖️ *COURT SUMMONS (${caseData.caseNumber})*\nI just submitted our dispute (${caseData.title}) to The AI Judge.\n\n👉 Enter the courtroom or submit your defense (Code: ${caseData.appealCode}):\n${caseUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   };
 
@@ -398,157 +394,125 @@ export default function CourtroomClient({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-50">
       <Navbar showNewCaseButton />
 
-      {/* Courtroom Case Header */}
-      <div className="border-b-2 border-border bg-card/85 backdrop-blur-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
+      {/* Case header */}
+      <div className="border-b border-neutral-100 dark:border-neutral-900">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-start gap-3 sm:items-center">
             <Link
               href="/"
-              className="mt-1 sm:mt-0 inline-flex items-center justify-center rounded-xl h-8 w-8 border border-border text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors shrink-0"
+              className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-neutral-200 text-neutral-400 transition-colors hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="h-4 w-4" />
             </Link>
 
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-secondary text-foreground border border-border">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   {caseData.caseNumber}
                 </span>
-
-                <Badge
-                  variant="outline"
-                  className={`font-mono text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full ${
-                    hasVerdict
-                      ? "bg-primary/15 text-primary border-primary/40"
-                      : "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30"
-                  }`}
-                >
+                <span className="text-neutral-300 dark:text-neutral-700">/</span>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
                   {caseData.status === "final_verdict"
-                    ? "Final Appellate Ruling"
+                    ? "final appellate ruling"
                     : hasVerdict
-                    ? "Verdict Issued"
+                    ? "verdict issued"
                     : caseData.status === "appealed"
-                    ? "Under Appellate Review"
-                    : "Judge Deliberating"}
-                </Badge>
-
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  • {personaInfo.title}
+                    ? "under appeal"
+                    : "deliberating"}
                 </span>
               </div>
 
-              <h1 className="font-serif text-lg sm:text-2xl font-extrabold text-foreground leading-tight mt-0.5">
-                {caseData.partyAName}{" "}
-                <span className="italic font-normal text-muted-foreground">
-                  v.
-                </span>{" "}
-                {caseData.partyBName}{" "}
-                <span className="text-muted-foreground font-normal text-sm sm:text-base">
+              <h1 className="mt-0.5 truncate text-base font-semibold tracking-tight sm:text-lg">
+                {caseData.partyAName}
+                <span className="px-1.5 font-normal text-neutral-400">v.</span>
+                {caseData.partyBName}
+                <span className="ml-2 hidden font-normal text-neutral-400 sm:inline">
                   — {caseData.title}
                 </span>
               </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {hasVerdict && (
               <Button
                 size="sm"
                 onClick={() => setCertificateOpen(true)}
-                className="h-9 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold gap-1.5 shadow-xs"
+                className="h-9 gap-1.5 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
               >
-                <Gavel className="w-3.5 h-3.5" />
-                <span>Verdict Certificate</span>
+                <Scale className="h-3.5 w-3.5" />
+                <span>Verdict card</span>
               </Button>
             )}
 
             <Button
               size="sm"
+              variant="outline"
               onClick={handleShareToWhatsApp}
-              className="h-9 rounded-xl bg-[#1E7E52] hover:bg-[#176642] text-white text-xs font-semibold gap-1.5 shadow-xs"
+              className="h-9 gap-1.5 rounded-full border-neutral-200 px-4 text-xs font-medium dark:border-neutral-800"
             >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>
-                {hasVerdict ? "Send Verdict to WhatsApp" : "Summon via WhatsApp"}
-              </span>
+              <Share2 className="h-3.5 w-3.5" />
+              <span>{hasVerdict ? "Share verdict" : "Summon"}</span>
             </Button>
 
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={handleCopySummons}
-              className="h-9 rounded-xl text-xs font-mono gap-1.5"
+              className="h-9 gap-1.5 rounded-full px-3 font-mono text-[11px] font-normal text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
             >
               {copiedCode ? (
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <Check className="h-3.5 w-3.5" />
               ) : (
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="h-3.5 w-3.5" />
               )}
-              <span>Code: {caseData.appealCode}</span>
+              <span>{caseData.appealCode}</span>
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Live Verdict Banner (appears as soon as issue_verdict is called!) */}
-      {hasVerdict && (
-        <div className="border-b-2 border-primary/30 bg-gradient-to-r from-primary/10 via-card to-primary/10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-bold uppercase tracking-widest">
-                  <Gavel className="w-3 h-3" /> Official Ruling
-                </span>
-                <span className="font-mono text-xs font-bold text-foreground">
-                  Prevailing Party: {caseData.verdictWinner}
-                </span>
+      {/* Verdict banner */}
+      {hasVerdict && sides && (
+        <div className="border-b border-neutral-100 bg-neutral-50/70 dark:border-neutral-900 dark:bg-neutral-900/40">
+          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                <span>official verdict</span>
+                <span>·</span>
+                <span>{sides.winner} is right</span>
               </div>
-              <p className="font-serif text-base sm:text-lg font-bold text-foreground">
+              <p className="text-sm font-semibold leading-snug tracking-tight sm:text-base">
                 &ldquo;{caseData.verdictHeadline}&rdquo;
               </p>
             </div>
 
-            {/* Compact Fault Split Meter */}
-            <div className="w-full lg:w-80 bg-card/90 p-2.5 rounded-xl border border-border shrink-0 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-mono font-bold">
-                <span className="text-red-700 dark:text-red-400">
-                  {caseData.partyAName}: {faultA}% Fault
-                </span>
-                <span className="text-blue-700 dark:text-blue-400">
-                  {caseData.partyBName}: {faultB}% Fault
-                </span>
-              </div>
-              <div className="w-full h-3 rounded-full overflow-hidden bg-muted flex">
-                <div
-                  className="h-full bg-red-600 transition-all duration-500"
-                  style={{ width: `${faultA}%` }}
-                />
-                <div
-                  className="h-full bg-blue-600 transition-all duration-500"
-                  style={{ width: `${faultB}%` }}
-                />
-              </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+              <span className="rounded-full bg-neutral-900 px-3 py-1 text-white dark:bg-neutral-100 dark:text-neutral-900">
+                ✓ {sides.winner} · right
+              </span>
+              <span className="rounded-full border border-neutral-200 px-3 py-1 text-neutral-400 line-through dark:border-neutral-800">
+                {sides.loser} · wrong
+              </span>
             </div>
           </div>
         </div>
       )}
 
-      {/* Main Split Courtroom Layout */}
-      <div className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 flex flex-col lg:flex-row gap-5 min-h-0">
-        {/* Left Column: Live Hearing with The Honorable Judge */}
-        <div className="w-full lg:w-[56%] flex flex-col flex-1 min-h-[540px]">
-          <div className="flex items-center justify-between pb-2 px-1">
+      {/* Courtroom */}
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row">
+        {/* Hearing */}
+        <div className="flex min-h-[540px] w-full flex-col lg:w-[56%]">
+          <div className="flex items-center justify-between px-1 pb-2">
             <div className="flex items-center gap-2 text-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-primary animate-pulse" />
-              <span className="font-serif font-bold text-sm text-foreground">
-                Live Courtroom Bench — Cross-Examination & Hearing
-              </span>
+              <span className="h-1.5 w-1.5 rounded-full bg-neutral-900 dark:bg-neutral-100" />
+              <span className="font-medium">Live hearing</span>
             </div>
-            <span className="text-[11px] font-mono text-muted-foreground">
-              Answer questions, object, or drop extra proof in chat
+            <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+              ask · object · add proof
             </span>
           </div>
 
@@ -558,159 +522,132 @@ export default function CourtroomClient({
               credentials={credentials}
             />
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 bg-card rounded-2xl border-2 border-border text-center space-y-3 min-h-[500px]">
-              <div className="w-7 h-7 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <p className="font-serif font-bold text-base text-foreground">
-                Delivering Case File {caseData.caseNumber} to the Bench...
+            <div className="flex min-h-[500px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-neutral-200 p-8 text-center dark:border-neutral-800">
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-neutral-900 border-t-transparent dark:border-neutral-100" />
+              <p className="text-sm font-medium">
+                Reading case {caseData.caseNumber}…
               </p>
-              <p className="text-xs text-muted-foreground max-w-xs">
-                The Honorable Judge is reading the correspondence and preparing findings of fact.
+              <p className="max-w-xs text-xs text-neutral-500 dark:text-neutral-400">
+                The Judge is going through the correspondence and noting findings
+                of fact.
               </p>
             </div>
           )}
         </div>
 
-        {/* Right Column: Live Courtroom Docket */}
-        <div className="w-full lg:w-[44%] flex flex-col bg-card rounded-2xl border-2 border-border p-4 sm:p-5 shadow-xs overflow-hidden min-h-[540px]">
-          <div className="flex items-center justify-between border-b-2 border-double border-border pb-3 mb-3">
+        {/* Docket */}
+        <div className="flex min-h-[540px] w-full flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-800 dark:bg-neutral-950 lg:w-[44%]">
+          <div className="mb-3 flex items-start justify-between gap-2">
             <div>
-              <h2 className="font-serif font-extrabold text-base sm:text-lg text-foreground flex items-center gap-2">
-                <Scale className="w-4 h-4 text-primary" />
-                <span>Official Case Docket</span>
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                <FileText className="h-3.5 w-3.5" />
+                <span>Case docket</span>
               </h2>
-              <p className="text-[11px] text-muted-foreground">
-                Live findings, web fact-checks, exhibits & appellate record
+              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                findings · research · exhibits · appeal
               </p>
             </div>
 
-            <Badge
-              variant="outline"
-              className="font-mono text-[10px] border-primary/30 text-primary bg-primary/5"
-            >
-              {caseData.findings.length} Findings • {caseData.exhibits.length} Exhibits
-            </Badge>
+            <span className="shrink-0 font-mono text-[10px] text-neutral-400">
+              {caseData.findings.length}F · {caseData.exhibits.length}E
+            </span>
           </div>
 
           <Tabs
             defaultValue="verdict"
-            className="flex-1 flex flex-col overflow-hidden"
+            className="flex flex-1 flex-col overflow-hidden"
           >
-            <TabsList className="grid grid-cols-4 h-9 rounded-xl bg-secondary p-1 mb-3">
+            <TabsList className="mb-3 grid h-9 grid-cols-4 gap-1 rounded-full bg-neutral-100 p-1 dark:bg-neutral-900">
               <TabsTrigger
                 value="verdict"
-                className="rounded-lg text-[11px] font-semibold"
+                className="rounded-full text-[11px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-neutral-800"
               >
                 Ruling
               </TabsTrigger>
               <TabsTrigger
                 value="findings"
-                className="rounded-lg text-[11px] font-semibold"
+                className="rounded-full text-[11px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-neutral-800"
               >
-                Findings ({caseData.findings.length + caseData.research.length})
+                Findings
               </TabsTrigger>
               <TabsTrigger
                 value="exhibits"
-                className="rounded-lg text-[11px] font-semibold"
+                className="rounded-full text-[11px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-neutral-800"
               >
-                Exhibits ({caseData.exhibits.length})
+                Exhibits
               </TabsTrigger>
               <TabsTrigger
                 value="appeal"
-                className="rounded-lg text-[11px] font-semibold"
+                className="rounded-full text-[11px] font-medium data-[state=active]:bg-white data-[state=active]:shadow-sm dark:data-[state=active]:bg-neutral-800"
               >
                 Appeal
               </TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: VERDICT & REMEDY */}
+            {/* Ruling */}
             <TabsContent
               value="verdict"
-              className="flex-1 overflow-y-auto space-y-3.5 pr-1"
+              className="flex-1 space-y-3 overflow-y-auto pr-1"
             >
               {!hasVerdict ? (
-                <div className="p-6 rounded-xl border-2 border-dashed border-border bg-background/50 text-center space-y-3 my-4">
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto text-primary">
-                    <Gavel className="w-6 h-6 animate-bounce" />
-                  </div>
+                <div className="my-4 space-y-3 rounded-2xl border border-dashed border-neutral-200 p-6 text-center dark:border-neutral-800">
+                  <Scale className="mx-auto h-5 w-5 text-neutral-400" />
                   <div className="space-y-1">
-                    <h3 className="font-serif font-bold text-lg text-foreground">
-                      The Honorable Judge is Deliberating
+                    <h3 className="text-sm font-semibold">
+                      The Judge is deliberating
                     </h3>
-                    <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-                      As the Judge examines your WhatsApp correspondence and evidence in the hearing on the left, the official Ruling, Fault Split Meter, and Ordered Remedy will appear here automatically.
+                    <p className="mx-auto max-w-xs text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      The verdict, full reasoning, and ordered remedy appear
+                      here as soon as the bench is done reading.
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3.5">
-                  <div className="p-4 rounded-xl bg-primary/8 border-l-4 border-primary space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-primary font-bold">
-                        Official Court Ruling
-                      </span>
-                      <Badge className="bg-primary text-primary-foreground font-mono text-[10px]">
-                        Winner: {caseData.verdictWinner}
-                      </Badge>
-                    </div>
-                    <p className="font-serif text-base sm:text-lg font-bold text-foreground leading-snug">
+                <div className="space-y-3">
+                  <div className="space-y-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+                    {sides && (
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                        <span className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-white dark:bg-neutral-100 dark:text-neutral-900">
+                          ✓ {sides.winner} · right
+                        </span>
+                        <span className="rounded-full border border-neutral-200 px-2.5 py-0.5 text-neutral-400 line-through dark:border-neutral-800">
+                          {sides.loser} · wrong
+                        </span>
+                      </div>
+                    )}
+                    <p className="text-sm font-semibold leading-snug tracking-tight">
                       &ldquo;{caseData.verdictHeadline}&rdquo;
                     </p>
                   </div>
 
-                  {/* Fault Split Meter */}
-                  <div className="p-3.5 rounded-xl bg-secondary/60 border border-border space-y-2">
-                    <div className="flex items-center justify-between text-xs font-mono font-bold">
-                      <span className="text-red-700 dark:text-red-400">
-                        {caseData.partyAName}: {faultA}% Fault
-                      </span>
-                      <span className="text-blue-700 dark:text-blue-400">
-                        {caseData.partyBName}: {faultB}% Fault
-                      </span>
-                    </div>
-                    <div className="w-full h-3.5 rounded-full overflow-hidden bg-muted flex border border-border">
-                      <div
-                        className="h-full bg-red-600 transition-all duration-500"
-                        style={{ width: `${faultA}%` }}
-                      />
-                      <div
-                        className="h-full bg-blue-600 transition-all duration-500"
-                        style={{ width: `${faultB}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Golden Quote */}
-                  {caseData.goldenQuote && (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-600/30 space-y-1">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300 font-bold">
-                        <Quote className="w-3 h-3" />
-                        <span>Exhibit Quote Cited by the Bench</span>
-                      </div>
-                      <p className="text-xs italic text-foreground/90">
-                        &ldquo;{caseData.goldenQuote}&rdquo;
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Judicial Reasoning */}
                   {caseData.verdictReasoning && (
-                    <div className="p-3.5 rounded-xl border border-border bg-background/60 space-y-1.5">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-bold block">
-                        Judicial Opinion
+                    <div className="space-y-1.5 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+                      <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        why
                       </span>
-                      <p className="text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
+                      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-neutral-800 dark:text-neutral-200">
                         {caseData.verdictReasoning}
                       </p>
                     </div>
                   )}
 
-                  {/* Ordered Remedy */}
+                  {caseData.goldenQuote && (
+                    <div className="space-y-1 rounded-xl bg-neutral-50 p-3.5 dark:bg-neutral-900/60">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        quote cited
+                      </div>
+                      <p className="text-xs italic leading-relaxed text-neutral-700 dark:text-neutral-300">
+                        &ldquo;{caseData.goldenQuote}&rdquo;
+                      </p>
+                    </div>
+                  )}
+
                   {caseData.orderedRemedy && (
-                    <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-600/30 space-y-1">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-800 dark:text-emerald-300 font-bold block">
-                        Ordered Remedy & Sentence
+                    <div className="space-y-1 rounded-xl bg-neutral-50 p-3.5 dark:bg-neutral-900/60">
+                      <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        ordered remedy
                       </span>
-                      <p className="text-xs font-semibold text-foreground leading-relaxed">
+                      <p className="text-xs font-medium leading-relaxed">
                         {caseData.orderedRemedy}
                       </p>
                     </div>
@@ -719,37 +656,36 @@ export default function CourtroomClient({
                   <div className="flex gap-2 pt-1">
                     <Button
                       onClick={() => setCertificateOpen(true)}
-                      className="flex-1 h-9 rounded-xl bg-primary text-primary-foreground text-xs font-semibold gap-1.5"
+                      className="h-9 flex-1 gap-1.5 rounded-full bg-neutral-900 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
                     >
-                      <Gavel className="w-3.5 h-3.5" />
-                      Open Verdict Card
+                      <Scale className="h-3.5 w-3.5" />
+                      Verdict card
                     </Button>
                     <Button
+                      variant="outline"
                       onClick={handleShareToWhatsApp}
-                      className="flex-1 h-9 rounded-xl bg-[#1E7E52] hover:bg-[#176642] text-white text-xs font-semibold gap-1.5"
+                      className="h-9 flex-1 gap-1.5 rounded-full border-neutral-200 text-xs font-medium dark:border-neutral-800"
                     >
-                      <Share2 className="w-3.5 h-3.5" />
-                      Share on WhatsApp
+                      <Share2 className="h-3.5 w-3.5" />
+                      Share
                     </Button>
                   </div>
                 </div>
               )}
             </TabsContent>
 
-            {/* TAB 2: FINDINGS OF FACT & WEB RESEARCH */}
+            {/* Findings */}
             <TabsContent
               value="findings"
-              className="flex-1 overflow-y-auto space-y-3 pr-1"
+              className="flex-1 space-y-3 overflow-y-auto pr-1"
             >
-              {caseData.findings.length === 0 &&
-              caseData.research.length === 0 ? (
-                <div className="py-10 px-4 text-center space-y-2 text-muted-foreground">
-                  <Sparkles className="w-6 h-6 text-primary mx-auto" />
-                  <p className="font-serif font-bold text-sm text-foreground">
-                    Analyzing Admissions & Receipts
-                  </p>
-                  <p className="text-xs max-w-xs mx-auto">
-                    As the Judge examines the chat timestamps, contradictions, and facts, official Findings of Fact and Web Research citations will populate here.
+              {caseData.findings.length === 0 && caseData.research.length === 0 ? (
+                <div className="space-y-2 px-4 py-10 text-center">
+                  <Sparkles className="mx-auto h-5 w-5 text-neutral-400" />
+                  <p className="text-sm font-medium">Noting findings of fact</p>
+                  <p className="mx-auto max-w-xs text-xs text-neutral-500 dark:text-neutral-400">
+                    Admissions, contradictions and receipts land here as the
+                    Judge works through the chat.
                   </p>
                 </div>
               ) : (
@@ -757,32 +693,21 @@ export default function CourtroomClient({
                   {caseData.findings.map((f) => (
                     <div
                       key={f.id}
-                      className="p-3.5 rounded-xl border border-border bg-background/70 space-y-1.5"
+                      className="space-y-1.5 rounded-xl border border-neutral-200 p-3.5 dark:border-neutral-800"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          variant="outline"
-                          className={`font-mono text-[9px] uppercase font-bold ${
-                            f.impact === "damning"
-                              ? "bg-red-500/15 text-red-700 border-red-500/30"
-                              : f.impact === "exonerating"
-                              ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
-                              : "bg-amber-500/15 text-amber-800 border-amber-500/30"
-                          }`}
-                        >
-                          {f.findingType.replace("_", " ")} • {f.impact}
-                        </Badge>
-                        <span className="font-mono text-[10px] font-bold text-muted-foreground">
-                          Re: {f.attributedTo}
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        <span>
+                          {f.findingType.replace("_", " ")} · {f.impact}
                         </span>
+                        <span>re: {f.attributedTo}</span>
                       </div>
 
-                      <p className="text-xs font-medium text-foreground leading-snug">
+                      <p className="text-xs font-medium leading-snug">
                         {f.statement}
                       </p>
 
                       {f.quoteOrProof && (
-                        <div className="text-[11px] italic text-muted-foreground bg-secondary/60 px-2.5 py-1.5 rounded-lg border-l-2 border-primary">
+                        <div className="rounded-lg bg-neutral-50 px-2.5 py-1.5 text-[11px] italic text-neutral-500 dark:bg-neutral-900/60 dark:text-neutral-400">
                           &ldquo;{f.quoteOrProof}&rdquo;
                         </div>
                       )}
@@ -791,19 +716,19 @@ export default function CourtroomClient({
 
                   {caseData.research.length > 0 && (
                     <div className="space-y-2 pt-2">
-                      <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-primary font-bold">
-                        <Globe className="w-3.5 h-3.5" />
-                        <span>Judicial Web Research & Fact-Checks</span>
+                      <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                        <Globe className="h-3 w-3" />
+                        <span>web fact-checks</span>
                       </div>
                       {caseData.research.map((r) => (
                         <div
                           key={r.id}
-                          className="p-3.5 rounded-xl border border-primary/25 bg-primary/5 space-y-1.5"
+                          className="space-y-1.5 rounded-xl border border-neutral-200 p-3.5 dark:border-neutral-800"
                         >
-                          <div className="text-[11px] font-mono text-primary font-semibold">
-                            Fact-Check: &ldquo;{r.query}&rdquo;
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                            {r.query}
                           </div>
-                          <p className="text-xs text-foreground/90 leading-relaxed">
+                          <p className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                             {r.factSummary}
                           </p>
                           {r.sourceUrl && (
@@ -811,10 +736,10 @@ export default function CourtroomClient({
                               href={r.sourceUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium underline underline-offset-4 hover:text-neutral-500"
                             >
-                              {r.sourceTitle || "View Source"}{" "}
-                              <ExternalLink className="w-3 h-3" />
+                              {r.sourceTitle || "Source"}
+                              <ExternalLink className="h-3 w-3" />
                             </a>
                           )}
                         </div>
@@ -825,20 +750,16 @@ export default function CourtroomClient({
               )}
             </TabsContent>
 
-            {/* TAB 3: EXHIBITS & WHATSAPP LOG */}
+            {/* Exhibits */}
             <TabsContent
               value="exhibits"
-              className="flex-1 overflow-y-auto space-y-4 pr-1"
+              className="flex-1 space-y-4 overflow-y-auto pr-1"
             >
               {caseData.rawCorrespondence && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-bold">
-                      Exhibit A — WhatsApp Correspondence
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
-                      {caseData.parsedMessages.length} messages
-                    </span>
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                    <span>exhibit a · chat</span>
+                    <span>{caseData.parsedMessages.length} msgs</span>
                   </div>
                   <WhatsAppTranscriptView
                     messages={caseData.parsedMessages}
@@ -851,17 +772,17 @@ export default function CourtroomClient({
 
               {caseData.imageDataUrl && (
                 <div className="space-y-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-bold block">
-                    Photographic / Screenshot Evidence
+                  <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                    photo evidence
                   </span>
-                  <div className="rounded-xl overflow-hidden border border-border bg-secondary/30 p-2">
+                  <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-2 dark:border-neutral-800 dark:bg-neutral-900/40">
                     <img
                       src={caseData.imageDataUrl}
                       alt={caseData.imageCaption || "Case visual evidence"}
-                      className="max-h-56 w-auto mx-auto rounded-lg object-contain"
+                      className="mx-auto max-h-56 w-auto rounded-lg object-contain"
                     />
                     {caseData.imageCaption && (
-                      <p className="text-[11px] text-center text-muted-foreground mt-1.5">
+                      <p className="mt-1.5 text-center text-[11px] text-neutral-500 dark:text-neutral-400">
                         {caseData.imageCaption}
                       </p>
                     )}
@@ -869,24 +790,21 @@ export default function CourtroomClient({
                 </div>
               )}
 
-              {/* Additional Exhibits list */}
               {caseData.exhibits
                 .filter((ex) => ex.exhibitLabel !== "Exhibit A")
                 .map((ex) => (
                   <div
                     key={ex.id}
-                    className="p-3 rounded-xl border border-border bg-background/70 space-y-1.5"
+                    className="space-y-1.5 rounded-xl border border-neutral-200 p-3.5 dark:border-neutral-800"
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono">
-                      <span className="font-bold text-primary uppercase">
-                        {ex.exhibitLabel}: {ex.title}
+                    <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                      <span>
+                        {ex.exhibitLabel} · {ex.title}
                       </span>
-                      <span className="text-muted-foreground">
-                        by {ex.submittedBy}
-                      </span>
+                      <span>by {ex.submittedBy}</span>
                     </div>
                     {ex.content && (
-                      <p className="text-xs whitespace-pre-wrap text-foreground/90">
+                      <p className="whitespace-pre-wrap text-xs text-neutral-700 dark:text-neutral-300">
                         {ex.content}
                       </p>
                     )}
@@ -894,38 +812,37 @@ export default function CourtroomClient({
                       <img
                         src={ex.imageUrl}
                         alt={ex.title}
-                        className="max-h-40 rounded-lg border border-border object-contain"
+                        className="max-h-40 rounded-lg border border-neutral-200 object-contain dark:border-neutral-800"
                       />
                     )}
                   </div>
                 ))}
 
-              {/* Add New Exhibit Form */}
               <form
                 onSubmit={handleAddExhibit}
-                className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2.5"
+                className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/40"
               >
-                <span className="font-mono text-[10px] uppercase tracking-wider font-bold text-foreground block">
-                  + Submit Additional Receipt / Photo to Docket
+                <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                  + submit receipt or photo
                 </span>
                 <Input
-                  placeholder="Exhibit title (e.g. Uber Receipt, Earlier Text)"
+                  placeholder="Exhibit title (e.g. Uber receipt)"
                   value={exhibitTitle}
                   onChange={(e) => setExhibitTitle(e.target.value)}
-                  className="h-8 text-xs bg-card"
+                  className="h-9 rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
                 />
                 <Textarea
-                  placeholder="Paste additional messages or context..."
+                  placeholder="Paste extra messages or context…"
                   value={exhibitContent}
                   onChange={(e) => setExhibitContent(e.target.value)}
                   rows={2}
-                  className="text-xs bg-card"
+                  className="rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-[11px] font-medium text-primary hover:underline">
-                    <Upload className="w-3.5 h-3.5" />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
+                    <Upload className="h-3.5 w-3.5" />
                     <span>
-                      {exhibitImage ? "Image Attached ✓" : "Attach Screenshot"}
+                      {exhibitImage ? "image attached" : "attach screenshot"}
                     </span>
                     <input
                       type="file"
@@ -940,90 +857,90 @@ export default function CourtroomClient({
                     type="submit"
                     size="sm"
                     disabled={submittingExhibit}
-                    className="h-8 rounded-lg text-xs"
+                    className="h-8 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
                   >
-                    {submittingExhibit ? "Filing..." : "File Exhibit"}
+                    {submittingExhibit ? "Filing…" : "File exhibit"}
                   </Button>
                 </div>
               </form>
             </TabsContent>
 
-            {/* TAB 4: SUMMON COUNTERPARTY / FILE APPEAL */}
+            {/* Appeal */}
             <TabsContent
               value="appeal"
-              className="flex-1 overflow-y-auto space-y-4 pr-1"
+              className="flex-1 space-y-4 overflow-y-auto pr-1"
             >
-              <div className="p-3.5 rounded-xl bg-primary/8 border border-primary/25 space-y-2">
+              <div className="space-y-2 rounded-xl border border-neutral-200 p-3.5 dark:border-neutral-800">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-primary font-bold">
-                    Summon {caseData.partyBName} to the Stand
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                    summon {caseData.partyBName}
                   </span>
-                  <span className="font-mono text-xs font-bold">
-                    Code: {caseData.appealCode}
+                  <span className="font-mono text-[11px]">
+                    {caseData.appealCode}
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Think {caseData.partyBName} will dispute this ruling? Send them the official Summons link on WhatsApp so they can enter the courtroom or file a formal Counter-Appeal below.
+                <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  Send them the summons link so they can enter the courtroom or
+                  file a counter-appeal below.
                 </p>
                 <div className="flex gap-2 pt-1">
                   <Button
                     type="button"
                     size="sm"
                     onClick={handleShareToWhatsApp}
-                    className="flex-1 h-8 rounded-lg bg-[#1E7E52] hover:bg-[#176642] text-white text-xs gap-1.5"
+                    className="h-8 flex-1 gap-1.5 rounded-full bg-neutral-900 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
                   >
-                    <Share2 className="w-3.5 h-3.5" />
-                    Summon via WhatsApp
+                    <Share2 className="h-3.5 w-3.5" />
+                    WhatsApp
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={handleCopySummons}
-                    className="h-8 rounded-lg text-xs gap-1"
+                    className="h-8 gap-1 rounded-full border-neutral-200 px-3 text-xs font-medium dark:border-neutral-800"
                   >
-                    <Copy className="w-3 h-3" />
-                    Copy Link
+                    <Copy className="h-3 w-3" />
+                    Copy link
                   </Button>
                 </div>
               </div>
 
               <form
                 onSubmit={handleSubmitAppeal}
-                className="p-4 rounded-xl border-2 border-border bg-background/70 space-y-3"
+                className="space-y-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800"
               >
                 <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-primary" />
-                  <h4 className="font-serif font-bold text-sm text-foreground">
-                    File Counter-Appeal / Defense ({caseData.partyBName})
+                  <ShieldAlert className="h-3.5 w-3.5 text-neutral-400" />
+                  <h4 className="text-sm font-semibold">
+                    Counter-appeal ({caseData.partyBName})
                   </h4>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Are you {caseData.partyBName} (or presenting new defense testimony)? Submit your side of the story below. The Honorable Judge will immediately review your appeal and either UPHOLD or OVERTURN the verdict.
+                <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  Presenting the other side? The Judge reviews your appeal and
+                  either upholds or overturns the verdict.
                 </p>
 
                 <Input
-                  placeholder={`Your Name (e.g. ${caseData.partyBName})`}
+                  placeholder={`Your name (e.g. ${caseData.partyBName})`}
                   value={appellantName}
                   onChange={(e) => setAppellantName(e.target.value)}
-                  className="h-9 text-xs bg-card"
+                  className="h-9 rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
                 />
 
                 <Textarea
-                  placeholder="State your defense, missing context, or paste the rest of the WhatsApp thread they conveniently left out..."
+                  placeholder="Your defense, missing context, or the rest of the thread they left out…"
                   value={appealTestimony}
                   onChange={(e) => setAppealTestimony(e.target.value)}
                   rows={4}
-                  className="text-xs bg-card"
+                  className="rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
                 />
 
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
-                    <Upload className="w-3.5 h-3.5" />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
+                    <Upload className="h-3.5 w-3.5" />
                     <span>
-                      {appealImage
-                        ? "Counter-Proof Attached ✓"
-                        : "Attach Counter-Screenshot"}
+                      {appealImage ? "proof attached" : "attach proof"}
                     </span>
                     <input
                       type="file"
@@ -1037,12 +954,9 @@ export default function CourtroomClient({
                     type="submit"
                     size="sm"
                     disabled={submittingAppeal}
-                    className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold gap-1.5"
+                    className="h-9 gap-1.5 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
                   >
-                    <Gavel className="w-3.5 h-3.5" />
-                    {submittingAppeal
-                      ? "Submitting to Bench..."
-                      : "File Official Appeal"}
+                    {submittingAppeal ? "Submitting…" : "File appeal"}
                   </Button>
                 </div>
               </form>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Gavel, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface NavbarProps {
@@ -10,14 +10,14 @@ interface NavbarProps {
 
 export function Navbar({ showNewCaseButton = false }: NavbarProps) {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
-            <Gavel className="w-4 h-4" />
+    <header className="sticky top-0 z-40 w-full border-b border-neutral-100 bg-white/85 backdrop-blur-md dark:border-neutral-900 dark:bg-neutral-950/85">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-6">
+        <Link href="/" className="group flex items-center gap-2">
+          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-neutral-900 text-[11px] text-white dark:bg-neutral-100 dark:text-neutral-900">
+            ⚖
           </div>
-          <span className="font-serif font-extrabold text-lg tracking-tight text-foreground">
-            THE JUDGE
+          <span className="text-base font-semibold tracking-tight lowercase">
+            judge
           </span>
         </Link>
 
@@ -26,10 +26,10 @@ export function Navbar({ showNewCaseButton = false }: NavbarProps) {
             <Button
               size="sm"
               variant="outline"
-              className="h-8 px-3 rounded-lg text-xs font-medium gap-1.5"
+              className="h-8 gap-1.5 rounded-full border-neutral-200 px-3.5 text-xs font-medium dark:border-neutral-800"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Case</span>
+              <Plus className="h-3.5 w-3.5" />
+              <span>New case</span>
             </Button>
           </Link>
         )}

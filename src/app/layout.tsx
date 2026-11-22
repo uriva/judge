@@ -1,47 +1,38 @@
 import type { Metadata } from "next";
-import {
-  Playfair_Display,
-  Plus_Jakarta_Sans,
-  JetBrains_Mono,
-} from "next/font/google";
+import { DM_Sans, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  variable: "--font-serif",
-  weight: ["500", "600", "700", "800"],
-  style: ["normal", "italic"],
-});
-
-const jakarta = Plus_Jakarta_Sans({
+const dmSans = DM_Sans({
   subsets: ["latin"],
   variable: "--font-sans",
   weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
-const jetbrains = JetBrains_Mono({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.BASE_URL || "https://judge.uriv.me"),
-  title: "THE JUDGE — AI Courtroom for WhatsApp Chats & Real-World Disputes",
+  title: "The Judge — Settle any argument with one verdict",
   description:
-    "Paste a WhatsApp correspondence or upload a photo. The Honorable AI Judge analyzes the receipts, fact-checks claims, and issues an official verdict with exact fault percentages.",
+    "Paste a WhatsApp chat, a screenshot, or just describe the argument. The AI Judge reads the receipts, rules who's right, and explains why.",
   openGraph: {
-    title: "THE JUDGE — Paste a WhatsApp Chat or Photo. Get an Official Verdict.",
+    title: "The Judge — Settle any argument with one verdict",
     description:
-      "Instant, decisive AI rulings on group chat drama, bill splits, roommate crimes & real-world disputes.",
+      "Paste a chat or a screenshot. Get a binary verdict on who's right — and why.",
     images: ["/api/og"],
   },
   twitter: {
     card: "summary_large_image",
-    title: "THE JUDGE — AI Courtroom for WhatsApp Chats & Photos",
+    title: "The Judge — Settle any argument with one verdict",
     description:
-      "Paste a WhatsApp correspondence or upload a photo. Get an official verdict and fault split.",
+      "Paste a chat or a screenshot. Get a binary verdict on who's right — and why.",
     images: ["/api/og"],
   },
 };
@@ -54,9 +45,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${playfair.variable} ${jakarta.variable} ${jetbrains.variable}`}
+      className={`${dmSans.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-background text-foreground font-sans antialiased selection:bg-primary/20">
+      <body className="min-h-screen bg-background text-foreground font-sans antialiased">
         {children}
         <Toaster position="top-center" richColors />
       </body>

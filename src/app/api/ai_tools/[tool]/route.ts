@@ -233,15 +233,25 @@ export async function POST(
         );
       }
 
-      const rawA = Number(toolParams.faultPctA ?? 50);
-      const rawB = Number(toolParams.faultPctB ?? 100 - rawA);
-      const total = rawA + rawB;
-      const faultPctA = total > 0 ? Math.round((rawA / total) * 100) : 50;
-      const faultPctB = 100 - faultPctA;
+      const updatedTitle = toolParams.caseTitle
+        ? String(toolParams.caseTitle).trim()
+        : targetCase.title;
+      const updatedPartyA = toolParams.partyAName
+        ? String(toolParams.partyAName).trim()
+        : targetCase.partyAName;
+      const updatedPartyB = toolParams.partyBName
+        ? String(toolParams.partyBName).trim()
+        : targetCase.partyBName;
 
-      const verdictWinner = String(
-        toolParams.verdictWinner || "Split Liability"
-      ).trim();
+      const rawWinner = String(toolParams.verdictWinner || "").trim();
+      const partyAIsRight =
+        typeof toolParams.partyAIsRight === "boolean"
+          ? toolParams.partyAIsRight
+          : rawWinner.toLowerCase() === updatedPartyA.toLowerCase();
+
+      const verdictWinner = partyAIsRight ? updatedPartyA : updatedPartyB;
+      const verdictLoser = partyAIsRight ? updatedPartyB : updatedPartyA;
+
       const verdictHeadline = String(
         toolParams.verdictHeadline || "The Court has reached a verdict."
       ).trim();
@@ -253,16 +263,6 @@ export async function POST(
         ? String(toolParams.goldenQuote).trim()
         : targetCase.goldenQuote || null;
 
-      const updatedTitle = toolParams.caseTitle
-        ? String(toolParams.caseTitle).trim()
-        : targetCase.title;
-      const updatedPartyA = toolParams.partyAName
-        ? String(toolParams.partyAName).trim()
-        : targetCase.partyAName;
-      const updatedPartyB = toolParams.partyBName
-        ? String(toolParams.partyBName).trim()
-        : targetCase.partyBName;
-
       const newStatus =
         tool === TOOL_NAMES.AMEND_VERDICT ? "final_verdict" : "verdict_issued";
       const now = Date.now();
@@ -271,10 +271,11 @@ export async function POST(
         .prepare(
           `UPDATE cases
            SET status = ?,
+               party_a_is_right = ?,
                verdict_winner = ?,
                verdict_headline = ?,
-               fault_pct_a = ?,
-               fault_pct_b = ?,
+               fault_pct_a = NULL,
+               fault_pct_b = NULL,
                verdict_reasoning = ?,
                ordered_remedy = ?,
                golden_quote = COALESCE(?, golden_quote),
@@ -287,10 +288,9 @@ export async function POST(
         )
         .bind(
           newStatus,
+          partyAIsRight ? 1 : 0,
           verdictWinner,
           verdictHeadline,
-          faultPctA,
-          faultPctB,
           verdictReasoning,
           orderedRemedy,
           goldenQuote,
@@ -308,14 +308,12 @@ export async function POST(
         caseId: targetCase.id,
         caseNumber: targetCase.caseNumber,
         status: newStatus,
+        partyAIsRight,
         verdictWinner,
+        verdictLoser,
         verdictHeadline,
-        faultSplit: {
-          [updatedPartyA]: `${faultPctA}%`,
-          [updatedPartyB]: `${faultPctB}%`,
-        },
         orderedRemedy,
-        message: `Official Verdict recorded on Docket ${targetCase.caseNumber}. The Verdict Banner and Blame Meter are now live for the parties.`,
+        message: `Official Verdict recorded on Docket ${targetCase.caseNumber}: ${verdictWinner} is right (over ${verdictLoser}). The ruling and reasoning are now live for the parties.`,
       });
     }
 
