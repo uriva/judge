@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { CaseRecord } from "@/lib/db";
+import { getVerdictSides, type CaseRecord } from "@/lib/db";
 import {
   parseWhatsAppCorrespondence,
   SAMPLE_CASE_PRESETS,
@@ -19,13 +19,7 @@ import { getLocalCaseIds, saveLocalCaseId } from "@/lib/case-storage";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import {
-  Gavel,
-  ImagePlus,
-  ArrowRight,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, ImagePlus, X } from "lucide-react";
 
 export default function HomePage() {
   const router = useRouter();
@@ -192,7 +186,7 @@ export default function HomePage() {
           );
         }
         briefLines.push(
-          `\nYour Honor, analyze this evidence, log your findings of fact, and issue your official verdict and fault split.`
+          `\nYour Honor, analyze this evidence, log your findings of fact, issue a binary verdict on who is right, and explain your reasoning.`
         );
 
         await sendOpeningCaseBrief({
@@ -213,24 +207,23 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-50">
       <Navbar />
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-10 sm:py-16">
-        {/* Clean, focused hero */}
-        <div className="text-center space-y-3 mb-8">
-          <h1 className="font-serif text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground leading-[1.1]">
-            Paste the WhatsApp chat.{" "}
-            <span className="italic font-normal text-primary">
-              Get a verdict.
-            </span>
+      <main className="mx-auto w-full max-w-xl flex-1 space-y-10 px-6 py-12 sm:py-16">
+        {/* Hero */}
+        <section className="space-y-5">
+          <h1 className="text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl">
+            Settle any argument with one verdict.
           </h1>
-          <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
-            Paste a conversation, describe the argument, or drop a screenshot. The AI Judge analyzes the receipts and rules who is at fault.
+          <p className="max-w-md text-sm text-neutral-500 dark:text-neutral-400 sm:text-base">
+            Paste a WhatsApp chat, drop a screenshot, or just describe the
+            fight. The Judge reads the receipts, rules who&apos;s right, and
+            explains why.
           </p>
-        </div>
+        </section>
 
-        {/* Single Unified Composer */}
+        {/* Composer */}
         <form
           onSubmit={handleSummonJudge}
           onDragOver={(e) => {
@@ -239,33 +232,36 @@ export default function HomePage() {
           }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
-          className={`rounded-2xl bg-card border-2 transition-all shadow-sm overflow-hidden ${
+          className={`overflow-hidden rounded-2xl border bg-white transition-colors dark:bg-neutral-950 ${
             isDragging
-              ? "border-primary bg-primary/5"
-              : "border-border focus-within:border-primary/60"
+              ? "border-neutral-900 dark:border-neutral-100"
+              : "border-neutral-200 focus-within:border-neutral-400 dark:border-neutral-800 dark:focus-within:border-neutral-600"
           }`}
         >
-          <div className="p-4 sm:p-5 space-y-3">
+          <div className="space-y-3 p-4 sm:p-5">
             <Textarea
-              placeholder={`Paste WhatsApp messages, explain the dispute, or press Ctrl+V to paste a screenshot...\n\n[10/18/26, 11:42 PM] Liam: Total for dinner was $840, so $120 each!\n[10/18/26, 11:44 PM] Maya: Wait I only had a $22 salad and tap water...`}
+              placeholder={`Paste WhatsApp messages, describe the dispute, or press Ctrl+V for a screenshot…
+
+[10/18/26, 11:42 PM] Liam: Total for dinner was $840, so $120 each!
+[10/18/26, 11:44 PM] Maya: Wait, I only had a $22 salad and tap water…`}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              rows={6}
-              className="border-0 shadow-none focus-visible:ring-0 p-0 resize-none font-mono text-xs sm:text-sm bg-transparent leading-relaxed"
+              rows={7}
+              className="resize-none border-0 bg-transparent p-0 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0 sm:text-[13px]"
             />
 
-            {/* Attached Image Preview Chip */}
+            {/* Attached image */}
             {imageDataUrl && (
-              <div className="inline-flex items-center gap-3 p-2 pr-3 rounded-xl bg-secondary/70 border border-border">
+              <div className="inline-flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-2 pr-3 dark:border-neutral-800 dark:bg-neutral-900">
                 <img
                   src={imageDataUrl}
                   alt="Attached evidence"
-                  className="h-14 w-14 rounded-lg object-cover border border-border"
+                  className="h-12 w-12 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
                 />
                 <div className="text-xs">
-                  <p className="font-medium text-foreground">Photo Exhibit Attached</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Ready for judicial inspection
+                  <p className="font-medium">Screenshot attached</p>
+                  <p className="font-mono text-[11px] text-neutral-400">
+                    ready to review
                   </p>
                 </div>
                 <button
@@ -274,20 +270,20 @@ export default function HomePage() {
                     setImageDataUrl(null);
                     setImageFile(null);
                   }}
-                  className="ml-1 p-1 rounded-full hover:bg-background text-muted-foreground hover:text-foreground"
+                  className="ml-1 rounded-full p-1 text-neutral-400 transition-colors hover:bg-neutral-200/60 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             )}
           </div>
 
-          {/* Unified Bottom Action Bar */}
-          <div className="px-4 sm:px-5 py-3 bg-secondary/40 border-t border-border flex flex-wrap items-center justify-between gap-3">
+          {/* Action bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 px-4 py-3 sm:px-5 dark:border-neutral-900">
             <div className="flex items-center gap-3">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-card hover:bg-secondary border border-border text-foreground transition-colors">
-                <ImagePlus className="w-4 h-4 text-primary" />
-                <span>{imageDataUrl ? "Change Photo" : "Add Screenshot / Photo"}</span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900">
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>{imageDataUrl ? "Change photo" : "Add screenshot"}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -297,8 +293,9 @@ export default function HomePage() {
               </label>
 
               {parsedPreview.isStructuredChat && (
-                <span className="hidden sm:inline-block font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
-                  ✓ {parsedPreview.messages.length} messages ({parsedPreview.speakers.slice(0, 2).join(" vs. ")})
+                <span className="hidden font-mono text-[11px] text-neutral-400 sm:inline-block">
+                  {parsedPreview.messages.length} msgs ·{" "}
+                  {parsedPreview.speakers.slice(0, 2).join(" v ")}
                 </span>
               )}
             </div>
@@ -306,41 +303,38 @@ export default function HomePage() {
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="h-10 px-6 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-serif font-bold text-sm gap-2 cursor-pointer"
+              className="h-10 cursor-pointer gap-2 rounded-full bg-neutral-900 px-5 text-sm font-medium text-white transition-colors hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
             >
-              <Gavel className="w-4 h-4" />
               <span>
-                {isSubmitting ? submitStep || "Summoning..." : "Get Verdict"}
+                {isSubmitting ? submitStep || "Reading the receipts…" : "Get verdict"}
               </span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowUpRight className="h-4 w-4" />
             </Button>
           </div>
         </form>
 
-        {/* Minimal 1-Click Samples */}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs">
-          <span className="text-muted-foreground font-mono text-[11px]">
-            Try an example:
+        {/* Samples */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-mono text-[11px] text-neutral-400">
+            try an example
           </span>
           {SAMPLE_CASE_PRESETS.map((sample) => (
             <button
               key={sample.label}
               type="button"
               onClick={() => handleLoadSample(sample)}
-              className="text-[11px] px-2.5 py-1 rounded-full bg-secondary/70 hover:bg-secondary text-foreground border border-border transition-colors cursor-pointer"
+              className="cursor-pointer rounded-full bg-neutral-100 px-3 py-1 text-[11px] text-neutral-700 transition-colors hover:bg-neutral-200 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
             >
               {sample.label}
             </button>
           ))}
         </div>
 
-        {/* User's Filed Cases (if any) */}
+        {/* Your cases */}
         {myCases.length > 0 && (
-          <section className="mt-14">
-            <h2 className="font-serif text-lg font-bold text-foreground mb-3">
-              Your Cases
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold">Your cases</h2>
+            <div className="overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-800">
               {myCases.map((c) => (
                 <CaseDocketCard key={c.id} caseData={c} />
               ))}
@@ -348,28 +342,26 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Recent Public Rulings */}
-        <section className="mt-14">
-          <div className="flex items-baseline justify-between mb-4 border-b border-border pb-2">
-            <h2 className="font-serif text-xl font-bold text-foreground">
-              Recent Verdicts
-            </h2>
-            <span className="text-xs text-muted-foreground font-mono">
-              Public Docket
+        {/* Public docket */}
+        <section className="space-y-3">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold">Recent verdicts</h2>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
+              public docket
             </span>
           </div>
 
           {loadingDocket ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {[1, 2].map((n) => (
+            <div className="overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-800">
+              {[1, 2, 3].map((n) => (
                 <div
                   key={n}
-                  className="h-44 rounded-2xl bg-card border border-border p-5 animate-pulse"
+                  className="h-24 animate-pulse border-b border-neutral-100 bg-neutral-50/60 p-5 last:border-b-0 dark:border-neutral-900 dark:bg-neutral-900/40"
                 />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="overflow-hidden rounded-2xl border border-neutral-200 dark:border-neutral-800">
               {publicCases.slice(0, 6).map((c) => (
                 <CaseDocketCard key={c.id} caseData={c} />
               ))}
@@ -377,62 +369,53 @@ export default function HomePage() {
           )}
         </section>
       </main>
+
+      <footer className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-3 px-6 pb-8 text-xs text-neutral-400">
+        <span>No signup · anonymous · shareable summons</span>
+        <span className="font-mono text-[11px]">judge.uriv.me</span>
+      </footer>
     </div>
   );
 }
 
 function CaseDocketCard({ caseData }: { caseData: CaseRecord }) {
   const hasVerdict = Boolean(caseData.verdictHeadline);
-  const faultA = caseData.faultPctA ?? 50;
-  const faultB = caseData.faultPctB ?? 50;
+  const sides = getVerdictSides(caseData);
 
   return (
     <Link
       href={`/case/${caseData.id}`}
-      className="group flex flex-col justify-between p-4 sm:p-5 rounded-2xl bg-card border border-border hover:border-primary/50 transition-all"
+      className="group block border-b border-neutral-100 p-5 transition-colors last:border-b-0 hover:bg-neutral-50/70 dark:border-neutral-900 dark:hover:bg-neutral-900/40"
     >
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-mono font-bold text-muted-foreground">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-neutral-400">
             {caseData.partyAName} v. {caseData.partyBName}
           </span>
-          {hasVerdict ? (
-            <Badge
-              variant="outline"
-              className="font-mono text-[10px] bg-primary/10 text-primary border-primary/30"
-            >
-              Winner: {caseData.verdictWinner}
-            </Badge>
-          ) : (
-            <Badge variant="outline" className="font-mono text-[10px]">
-              Deliberating
-            </Badge>
-          )}
+          <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+            {hasVerdict && sides
+              ? `${sides.winner} is right`
+              : "deliberating"}
+          </span>
         </div>
 
-        <h3 className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors line-clamp-1">
+        <h3 className="line-clamp-1 text-sm font-semibold tracking-tight">
           {caseData.title}
         </h3>
 
-        <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-          {hasVerdict ? `"${caseData.verdictHeadline}"` : caseData.summary}
+        <p className="line-clamp-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+          {hasVerdict ? `“${caseData.verdictHeadline}”` : caseData.summary}
         </p>
       </div>
 
-      {hasVerdict && (
-        <div className="pt-3 mt-3 border-t border-border/70 space-y-1.5">
-          <div className="flex justify-between text-[10px] font-mono font-semibold text-muted-foreground">
-            <span>
-              {caseData.partyAName}: {faultA}% fault
-            </span>
-            <span>
-              {caseData.partyBName}: {faultB}% fault
-            </span>
-          </div>
-          <div className="w-full h-1.5 rounded-full overflow-hidden bg-muted flex">
-            <div className="h-full bg-red-600" style={{ width: `${faultA}%` }} />
-            <div className="h-full bg-blue-600" style={{ width: `${faultB}%` }} />
-          </div>
+      {hasVerdict && sides && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+          <span className="rounded-full bg-neutral-900 px-2.5 py-0.5 text-white dark:bg-neutral-100 dark:text-neutral-900">
+            ✓ {sides.winner} · right
+          </span>
+          <span className="rounded-full border border-neutral-200 px-2.5 py-0.5 text-neutral-400 line-through dark:border-neutral-800">
+            {sides.loser} · wrong
+          </span>
         </div>
       )}
     </Link>

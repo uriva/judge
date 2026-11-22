@@ -1,7 +1,6 @@
 "use client";
 
 import type { ParsedChatMessage } from "@/lib/whatsapp-parser";
-import { MessageSquareQuote } from "lucide-react";
 
 interface WhatsAppTranscriptViewProps {
   messages: ParsedChatMessage[];
@@ -24,13 +23,12 @@ export function WhatsAppTranscriptView({
   if (!messages || messages.length < 2) {
     return (
       <div
-        className={`rounded-xl border border-border bg-[#efeae2] dark:bg-[#161b18] p-3.5 overflow-y-auto ${maxHeightClass}`}
+        className={`overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-neutral-950 ${maxHeightClass}`}
       >
-        <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-800 dark:text-emerald-400 mb-2">
-          <MessageSquareQuote className="w-3.5 h-3.5" />
-          <span>Submitted Correspondence</span>
+        <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+          Submitted correspondence
         </div>
-        <pre className="text-xs font-sans whitespace-pre-wrap leading-relaxed text-foreground/90">
+        <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
           {rawText}
         </pre>
       </div>
@@ -41,11 +39,11 @@ export function WhatsAppTranscriptView({
 
   return (
     <div
-      className={`rounded-xl border border-emerald-900/20 bg-[#efeae2] dark:bg-[#121916] p-3.5 overflow-y-auto space-y-2 ${maxHeightClass}`}
+      className={`space-y-2 overflow-y-auto rounded-2xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/40 ${maxHeightClass}`}
     >
-      <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-emerald-900/70 dark:text-emerald-400/80 pb-1.5 border-b border-emerald-900/10">
-        <span>WhatsApp Evidence Transcript</span>
-        <span>{messages.length} Messages Verified</span>
+      <div className="flex items-center justify-between border-b border-neutral-200/70 pb-1.5 font-mono text-[10px] uppercase tracking-wider text-neutral-400 dark:border-neutral-800">
+        <span>Evidence transcript</span>
+        <span>{messages.length} messages</span>
       </div>
 
       <div className="space-y-2 pt-1">
@@ -56,29 +54,19 @@ export function WhatsAppTranscriptView({
           return (
             <div
               key={msg.id}
-              className={`flex flex-col ${
-                isPartyA ? "items-end" : "items-start"
-              }`}
+              className={`flex ${isPartyA ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-xl px-3 py-2 text-xs shadow-2xs border ${
+                className={`max-w-[85%] space-y-0.5 rounded-2xl px-3.5 py-2 text-xs ${
                   isPartyA
-                    ? "bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] border-emerald-500/20 rounded-tr-xs"
-                    : "bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border-black/5 rounded-tl-xs"
+                    ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                    : "bg-white text-neutral-900 ring-1 ring-neutral-200 dark:bg-neutral-900 dark:text-neutral-100 dark:ring-neutral-800"
                 }`}
               >
-                <div className="flex items-center justify-between gap-3 mb-0.5">
-                  <span
-                    className={`font-bold text-[11px] ${
-                      isPartyA
-                        ? "text-emerald-800 dark:text-emerald-300"
-                        : "text-amber-800 dark:text-amber-300"
-                    }`}
-                  >
-                    {msg.sender}
-                  </span>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[11px] font-medium">{msg.sender}</span>
                   {msg.timestamp && (
-                    <span className="font-mono text-[9px] opacity-60">
+                    <span className="font-mono text-[9px] opacity-50">
                       {msg.timestamp}
                     </span>
                   )}

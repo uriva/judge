@@ -160,7 +160,7 @@ export async function PATCH(
           targetConversationId: existing.conversationId,
           context: `COURT CLERK NOTICE: New evidence [${label}: "${title}"] was just submitted to the Docket by ${submittedBy} (${partySide}).${
             content ? ` Details: "${content}".` : ""
-          } Examine this new exhibit, log a finding via log_finding, and if it changes the fault split or ruling, call amend_verdict or issue_verdict and announce your response in chat.`,
+          } Examine this new exhibit, log a finding via log_finding, and if it changes who is right or your reasoning, call amend_verdict or issue_verdict and announce your response in chat.`,
           ...(inlineImg
             ? {
                 attachments: [
@@ -253,7 +253,7 @@ export async function PATCH(
           secret: webhookSecret,
           preferredNetwork: "alice-and-bot",
           targetConversationId: existing.conversationId,
-          context: `APPELLATE COURT NOTICE: Counterparty ${appellantName} has answered the Court Summons and filed an Official Appeal / Counter-Testimony on Docket ${existing.caseNumber}: "${testimony}". Evaluate ${appellantName}'s defense against the existing record, call log_finding for any new facts, and call amend_verdict to either UPHOLD your original verdict or OVERTURN/MODIFY the fault split and remedy. Address both ${existing.partyAName} and ${appellantName} in the courtroom chat.`,
+          context: `APPELLATE COURT NOTICE: Counterparty ${appellantName} has answered the Court Summons and filed an Official Appeal / Counter-Testimony on Docket ${existing.caseNumber}: "${testimony}". Evaluate ${appellantName}'s defense against the existing record, call log_finding for any new facts, and call amend_verdict to either UPHOLD your original binary verdict or OVERTURN it, explaining your full reasoning and why. Address both ${existing.partyAName} and ${appellantName} in the courtroom chat.`,
           ...(inlineImg
             ? {
                 attachments: [

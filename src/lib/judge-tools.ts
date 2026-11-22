@@ -106,7 +106,7 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
   {
     name: TOOL_NAMES.ISSUE_VERDICT,
     description:
-      "Slams the gavel and issues the official Court Verdict on the live docket. Always call this once you have analyzed the WhatsApp correspondence or photo evidence so the user gets their official Verdict Card, Blame Split Meter, and Ordered Remedy.",
+      "Slams the gavel and issues a binary Court Verdict on the live docket. You MUST pick one side (Party A is right OR Party B is right — no percentages, no probabilities, no ties) and explain your full reasoning and why.",
     url: `${baseUrl}/api/ai_tools/${TOOL_NAMES.ISSUE_VERDICT}`,
     parameters: {
       type: "object",
@@ -118,7 +118,7 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
         caseTitle: {
           type: "string",
           description:
-            "A concise, memorable official title for this case inferred from the dispute (e.g. 'The $840 Birthday Dinner Split' or 'The Double-Parked Mazda').",
+            "A concise, memorable official title for this case inferred from the dispute (e.g. 'The $840 Birthday Dinner Bill' or 'The Double-Parked Mazda').",
         },
         partyAName: {
           type: "string",
@@ -130,35 +130,30 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
           description:
             "Inferred name or role of Party B from the chat/photo (e.g. 'Liam' or 'The Driver').",
         },
+        partyAIsRight: {
+          type: "boolean",
+          description:
+            "Strict binary ruling: true if Party A is in the right (wins the case), false if Party B is in the right (wins the case). Never hedge with percentages, probabilities, or a tie.",
+        },
         verdictWinner: {
           type: "string",
           description:
-            "Name of the prevailing party (who is in the right), or 'Split Liability' / 'Both Guilty'.",
+            "Exact name of the single prevailing party who is in the right (must match partyAName when partyAIsRight is true, or partyBName when partyAIsRight is false).",
         },
         verdictHeadline: {
           type: "string",
           description:
             "A razor-sharp, memorable, quotable 1-sentence headline ruling suitable for sharing on a Verdict Card.",
         },
-        faultPctA: {
-          type: "number",
-          description:
-            "Percentage of fault (0-100) assigned to Party A. Must sum with faultPctB to 100.",
-        },
-        faultPctB: {
-          type: "number",
-          description:
-            "Percentage of fault (0-100) assigned to Party B. Must sum with faultPctA to 100.",
-        },
         verdictReasoning: {
           type: "string",
           description:
-            "Authoritative judicial opinion explaining the ruling, citing specific messages, timestamps, or visual proof.",
+            "Thorough, authoritative judicial opinion explaining WHY the prevailing party is right and WHY the losing party is wrong. Cite specific messages, timestamps, contradictions, visual proof, and the principles behind your decision.",
         },
         orderedRemedy: {
           type: "string",
           description:
-            "Concrete, actionable sentence or restitution order (exact dollar split, required apology text, or next step).",
+            "Concrete, actionable sentence or restitution order (exact dollar amount owed, required apology, or next step).",
         },
         goldenQuote: {
           type: "string",
@@ -168,10 +163,9 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
       },
       required: [
         "caseId",
+        "partyAIsRight",
         "verdictWinner",
         "verdictHeadline",
-        "faultPctA",
-        "faultPctB",
         "verdictReasoning",
         "orderedRemedy",
       ],
@@ -180,7 +174,7 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
   {
     name: TOOL_NAMES.AMEND_VERDICT,
     description:
-      "Updates, upholds, or overturns an existing verdict after a counterparty appeal, cross-examination answer, or new exhibit is presented.",
+      "Upholds or overturns an existing binary verdict after a counterparty appeal, cross-examination answer, or new exhibit is presented, with full updated reasoning.",
     url: `${baseUrl}/api/ai_tools/${TOOL_NAMES.AMEND_VERDICT}`,
     parameters: {
       type: "object",
@@ -192,37 +186,35 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
         caseTitle: {
           type: "string",
           description:
-            "A concise, memorable official title for this case inferred from the dispute (e.g. 'The $840 Birthday Dinner Split' or 'The Double-Parked Mazda').",
+            "A concise, memorable official title for this case inferred from the dispute.",
         },
         partyAName: {
           type: "string",
-          description:
-            "Inferred name or role of Party A from the chat/photo (e.g. 'Maya' or 'The Roommate').",
+          description: "Inferred name or role of Party A from the chat/photo.",
         },
         partyBName: {
           type: "string",
+          description: "Inferred name or role of Party B from the chat/photo.",
+        },
+        partyAIsRight: {
+          type: "boolean",
           description:
-            "Inferred name or role of Party B from the chat/photo (e.g. 'Liam' or 'The Driver').",
+            "Strict binary appellate ruling: true if Party A is in the right, false if Party B is in the right. Never hedge with percentages or ties.",
         },
         verdictWinner: {
           type: "string",
-          description: "Updated prevailing party or 'Split Liability'.",
+          description:
+            "Exact name of the single prevailing party who is in the right.",
         },
         verdictHeadline: {
           type: "string",
-          description: "Updated headline ruling (note if upheld or overturned on appeal).",
-        },
-        faultPctA: {
-          type: "number",
-          description: "Updated fault percentage (0-100) for Party A.",
-        },
-        faultPctB: {
-          type: "number",
-          description: "Updated fault percentage (0-100) for Party B.",
+          description:
+            "Updated 1-sentence headline ruling (note if upheld or overturned on appeal).",
         },
         verdictReasoning: {
           type: "string",
-          description: "Updated judicial opinion addressing the new evidence or appeal.",
+          description:
+            "Detailed appellate opinion addressing the new evidence or defense and explaining WHY the final winner is right and why the other side is wrong.",
         },
         orderedRemedy: {
           type: "string",
@@ -231,10 +223,9 @@ export const getJudgeTools = (baseUrl: string): RemoteTool[] => [
       },
       required: [
         "caseId",
+        "partyAIsRight",
         "verdictWinner",
         "verdictHeadline",
-        "faultPctA",
-        "faultPctB",
         "verdictReasoning",
         "orderedRemedy",
       ],

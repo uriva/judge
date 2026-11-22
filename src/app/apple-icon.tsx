@@ -18,13 +18,12 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#B82921",
-          borderRadius: "38px",
-          color: "#FDFBF7",
-          fontSize: "104px",
+          backgroundColor: "#0A0A0A",
+          color: "#FFFFFF",
+          fontSize: "96px",
         }}
       >
-        ⚖️
+        ⚖
       </div>
     ),
     {
