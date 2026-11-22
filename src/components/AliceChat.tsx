@@ -7,12 +7,14 @@ interface AliceChatProps {
   conversationId: string;
   credentials: Credentials;
   isDark?: boolean;
+  emptyMessage?: string;
 }
 
 export default function AliceChat({
   conversationId,
   credentials,
   isDark = false,
+  emptyMessage = "Say your piece — or drop extra screenshots below.",
 }: AliceChatProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chatElementRef = useRef<HTMLElement | null>(null);
@@ -50,8 +52,7 @@ export default function AliceChat({
       credentials,
       enableAttachments: true,
       darkModeOverride: isDark,
-      emptyMessage:
-        "Say your piece — or drop extra screenshots below.",
+      emptyMessage,
       customColors: {
         primary: isDark ? "#fafafa" : "#0a0a0a",
         background: isDark ? "#0a0a0a" : "#ffffff",

@@ -448,8 +448,76 @@ export async function getCaseByConversationId(
     )
     .bind(conversationId)
     .first<Record<string, any>>();
-  if (!row) return null;
-  return populateCaseRelations(db, row);
+  if (row) return populateCaseRelations(db, row);
+
+  const linked = await db
+    .prepare(
+      `SELECT c.*
+       FROM case_conversations cc
+       JOIN cases c ON c.id = cc.case_id
+       WHERE cc.conversation_id = ?
+       LIMIT 1`
+    )
+    .bind(conversationId)
+    .first<Record<string, any>>();
+  if (!linked) return null;
+  return populateCaseRelations(db, linked);
+}
+
+export async function getConversationIdForCaseAndKey(
+  caseId: string,
+  publicSignKey: string
+): Promise<string | null> {
+  const db = await ensureDb();
+  const row = await db
+    .prepare(
+      `SELECT conversation_id
+       FROM case_conversations
+       WHERE case_id = ? AND public_sign_key = ?
+       ORDER BY created_at DESC
+       LIMIT 1`
+    )
+    .bind(caseId, publicSignKey)
+    .first<{ conversation_id: string }>();
+  return row?.conversation_id ?? null;
+}
+
+export async function linkCaseConversation(params: {
+  caseId: string;
+  conversationId: string;
+  publicSignKey?: string;
+  setPrimary: boolean;
+  now: number;
+}): Promise<void> {
+  const db = await ensureDb();
+  const statements: D1PreparedStatement[] = [];
+  if (params.setPrimary) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE cases SET conversation_id = ?, updated_at = ? WHERE id = ?`
+        )
+        .bind(params.conversationId, params.now, params.caseId)
+    );
+  }
+  if (params.publicSignKey) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO case_conversations (conversation_id, case_id, public_sign_key, created_at)
+           VALUES (?, ?, ?, ?)`
+        )
+        .bind(
+          params.conversationId,
+          params.caseId,
+          params.publicSignKey,
+          params.now
+        )
+    );
+  }
+  if (statements.length > 0) {
+    await db.batch(statements);
+  }
 }
 
 export async function getCaseByAppealCode(

@@ -11,10 +11,15 @@ import {
   ensureAliceIdentity,
   loadLocalCredentials,
   createCaseConversation,
+  hasConversationAccess,
   sendOpeningCaseBrief,
   type Credentials,
 } from "@/lib/alice-and-bot";
-import { saveLocalCaseId } from "@/lib/case-storage";
+import {
+  getLocalCaseConversation,
+  saveLocalCaseConversation,
+  saveLocalCaseId,
+} from "@/lib/case-storage";
 import { PERSONA_DESCRIPTIONS } from "@/lib/judge-prompt";
 import { Navbar } from "@/components/Navbar";
 import { WhatsAppTranscriptView } from "@/components/WhatsAppTranscriptView";
@@ -68,6 +73,8 @@ export default function CourtroomClient({
         )
       : rawCaseIdOrCode;
   const [caseData, setCaseData] = useState<CaseRecord | null>(null);
+  const [serverMyConversationId, setServerMyConversationId] = useState<string | null>(null);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [credentials, setCredentials] = useState<Credentials | null>(
     loadLocalCredentials
@@ -92,9 +99,13 @@ export default function CourtroomClient({
 
   const fetchCase = useCallback(async () => {
     try {
-      const res = await fetch(`/api/cases/${encodeURIComponent(caseIdOrCode)}`, {
-        cache: "no-store",
-      });
+      const keyParam = credentials?.publicSignKey
+        ? `?key=${encodeURIComponent(credentials.publicSignKey)}`
+        : "";
+      const res = await fetch(
+        `/api/cases/${encodeURIComponent(caseIdOrCode)}${keyParam}`,
+        { cache: "no-store" }
+      );
       if (!res.ok) {
         setIsLoading(false);
         return;
@@ -102,6 +113,9 @@ export default function CourtroomClient({
       const data = await res.json();
       if (data.case) {
         setCaseData(data.case);
+        if (data.myConversationId) {
+          setServerMyConversationId(data.myConversationId);
+        }
         saveLocalCaseId(data.case.id);
       }
     } catch (err) {
@@ -109,7 +123,7 @@ export default function CourtroomClient({
     } finally {
       setIsLoading(false);
     }
-  }, [caseIdOrCode]);
+  }, [caseIdOrCode, credentials?.publicSignKey]);
 
   useEffect(() => {
     fetchCase();
@@ -117,14 +131,12 @@ export default function CourtroomClient({
     return () => clearInterval(interval);
   }, [fetchCase]);
 
-  // Ensure Alice identity
+  // Ensure Alice identity once (deduplicated in ensureAliceIdentity)
   useEffect(() => {
     if (!credentials) {
-      ensureAliceIdentity(caseData?.submitterRole || "Petitioner").then((c) =>
-        setCredentials(c)
-      );
+      ensureAliceIdentity("Participant").then((c) => setCredentials(c));
     }
-  }, [credentials, caseData?.submitterRole]);
+  }, [credentials]);
 
   // Trigger confetti when a verdict first arrives
   useEffect(() => {
@@ -151,12 +163,18 @@ export default function CourtroomClient({
     }
   }, [caseData]);
 
-  // Auto-provision Alice & Bot conversation if case doesn't have one yet (e.g. seed case or direct visit)
+  // Reset resolved conversation when switching case or identity
+  useEffect(() => {
+    setActiveConversationId(null);
+    provisioningRef.current = false;
+  }, [caseIdOrCode, credentials?.publicSignKey]);
+
+  // Resolve or auto-provision an accessible Alice & Bot conversation for the current visitor
   useEffect(() => {
     if (
       !caseData ||
-      caseData.conversationId ||
       !credentials ||
+      activeConversationId ||
       provisioningRef.current
     ) {
       return;
@@ -165,6 +183,28 @@ export default function CourtroomClient({
     provisioningRef.current = true;
     (async () => {
       try {
+        const candidates = Array.from(
+          new Set(
+            [
+              getLocalCaseConversation(caseData.id, credentials.publicSignKey),
+              serverMyConversationId,
+              caseData.conversationId,
+            ].filter((v): v is string => Boolean(v))
+          )
+        );
+
+        for (const candidateId of candidates) {
+          if (await hasConversationAccess(candidateId, credentials)) {
+            saveLocalCaseConversation(
+              caseData.id,
+              credentials.publicSignKey,
+              candidateId
+            );
+            setActiveConversationId(candidateId);
+            return;
+          }
+        }
+
         const convRes = await createCaseConversation({
           caseNumber: caseData.caseNumber,
           title: caseData.title,
@@ -173,71 +213,90 @@ export default function CourtroomClient({
         });
 
         if ("conversationId" in convRes && convRes.conversationId) {
+          saveLocalCaseConversation(
+            caseData.id,
+            credentials.publicSignKey,
+            convRes.conversationId
+          );
+
           await fetch(`/api/cases/${caseData.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "link_conversation",
               conversationId: convRes.conversationId,
+              publicSignKey: credentials.publicSignKey,
               triggerJudge: false,
             }),
           });
 
-          // Send the opening brief into the chat so the user sees it and the Judge deliberates immediately!
-          const briefLines = [
-            `⚖️ **OFFICIAL CASE FILING — ${caseData.caseNumber}**`,
-            `**Case:** ${caseData.title} (${caseData.partyAName} v. ${caseData.partyBName})`,
-            `**Filed by:** ${caseData.submitterRole}`,
-            `**Charge / Question:** ${caseData.summary}`,
-          ];
-          if (caseData.rawCorrespondence) {
-            briefLines.push(
-              `\n**Submitted WhatsApp / Chat Correspondence:**\n\`\`\`\n${caseData.rawCorrespondence.slice(
-                0,
-                3500
-              )}\n\`\`\``
-            );
-          }
-          if (caseData.imageCaption) {
-            briefLines.push(
-              `\n**Attached Photo Evidence Note:** ${caseData.imageCaption}`
-            );
-          }
-          briefLines.push(
-            `\nYour Honor, please analyze the evidence, log your findings of fact, issue a binary verdict on who is right, and explain your reasoning.`
-          );
+          setActiveConversationId(convRes.conversationId);
 
-          let imageFile: File | null = null;
-          if (
-            caseData.imageDataUrl &&
-            caseData.imageDataUrl.startsWith("data:")
-          ) {
-            try {
-              const resp = await fetch(caseData.imageDataUrl);
-              const blob = await resp.blob();
-              imageFile = new File([blob], "evidence-exhibit.png", {
-                type: blob.type || "image/png",
-              });
-            } catch {
-              // ignore conversion error
+          // Only auto-send an opening brief if this case hasn't been ruled on yet
+          if (!caseData.verdictHeadline) {
+            const briefLines = [
+              `⚖️ **OFFICIAL CASE FILING — ${caseData.caseNumber}**`,
+              `**Case:** ${caseData.title} (${caseData.partyAName} v. ${caseData.partyBName})`,
+              `**Filed by:** ${caseData.submitterRole}`,
+              `**Charge / Question:** ${caseData.summary}`,
+            ];
+            if (caseData.rawCorrespondence) {
+              briefLines.push(
+                `\n**Submitted WhatsApp / Chat Correspondence:**\n\`\`\`\n${caseData.rawCorrespondence.slice(
+                  0,
+                  3500
+                )}\n\`\`\``
+              );
             }
-          }
+            if (caseData.imageCaption) {
+              briefLines.push(
+                `\n**Attached Photo Evidence Note:** ${caseData.imageCaption}`
+              );
+            }
+            briefLines.push(
+              `\nYour Honor, please analyze the evidence, log your findings of fact, issue a binary verdict on who is right, and explain your reasoning.`
+            );
 
-          await sendOpeningCaseBrief({
-            conversationId: convRes.conversationId,
-            credentials,
-            briefText: briefLines.join("\n"),
-            imageFile,
-          });
+            let imageFile: File | null = null;
+            if (
+              caseData.imageDataUrl &&
+              caseData.imageDataUrl.startsWith("data:")
+            ) {
+              try {
+                const resp = await fetch(caseData.imageDataUrl);
+                const blob = await resp.blob();
+                imageFile = new File([blob], "evidence-exhibit.png", {
+                  type: blob.type || "image/png",
+                });
+              } catch {
+                // ignore conversion error
+              }
+            }
+
+            await sendOpeningCaseBrief({
+              conversationId: convRes.conversationId,
+              credentials,
+              briefText: briefLines.join("\n"),
+              imageFile,
+            });
+          }
 
           await fetchCase();
+        } else {
+          provisioningRef.current = false;
         }
       } catch (err) {
         console.error("Failed to provision courtroom session:", err);
         provisioningRef.current = false;
       }
     })();
-  }, [caseData, credentials, fetchCase]);
+  }, [
+    caseData,
+    credentials,
+    activeConversationId,
+    serverMyConversationId,
+    fetchCase,
+  ]);
 
   const handleImageFileSelect = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -274,6 +333,7 @@ export default function CourtroomClient({
           title: exhibitTitle.trim() || "Supplementary Evidence",
           content: exhibitContent.trim() || undefined,
           imageUrl: exhibitImage || undefined,
+          conversationId: activeConversationId || undefined,
         }),
       });
       if (!res.ok) throw new Error("Failed to submit exhibit");
@@ -311,6 +371,7 @@ export default function CourtroomClient({
           testimony: appealTestimony.trim(),
           imageUrl: appealImage || undefined,
           publicSignKey: credentials?.publicSignKey,
+          conversationId: activeConversationId || undefined,
         }),
       });
       if (!res.ok) throw new Error("Failed to file appeal");
@@ -516,10 +577,15 @@ export default function CourtroomClient({
             </span>
           </div>
 
-          {credentials && caseData.conversationId ? (
+          {credentials && activeConversationId ? (
             <AliceChat
-              conversationId={caseData.conversationId}
+              conversationId={activeConversationId}
               credentials={credentials}
+              emptyMessage={
+                hasVerdict
+                  ? "Verdict is on the record. Ask the Judge why, challenge a point, or add proof below."
+                  : "Say your piece — or drop extra screenshots below."
+              }
             />
           ) : (
             <div className="flex min-h-[500px] flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-neutral-200 p-8 text-center dark:border-neutral-800">
