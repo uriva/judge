@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "crypto";
 import { ensureDb, getCaseById, listPublicCases } from "@/lib/db";
 import { parseWhatsAppCorrespondence } from "@/lib/whatsapp-parser";
 
@@ -53,7 +52,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const pool = await ensureDb();
+    const db = await ensureDb();
 
     const rawCorrespondence = String(body.rawCorrespondence || "").trim();
     const parsed = parseWhatsAppCorrespondence(rawCorrespondence);
@@ -77,13 +76,15 @@ export async function POST(req: NextRequest) {
         : `Visual evidence submitted by ${partyAName} v. ${partyBName} for judicial ruling.`);
 
     const title =
-      String(body.title || "").trim() ||
-      `${partyAName} v. ${partyBName}`;
+      String(body.title || "").trim() || `${partyAName} v. ${partyBName}`;
 
     const category = String(body.category || "whatsapp").trim();
-    const judgePersona = ["supreme", "small_claims", "relationship", "roast"].includes(
-      body.judgePersona
-    )
+    const judgePersona = [
+      "supreme",
+      "small_claims",
+      "relationship",
+      "roast",
+    ].includes(body.judgePersona)
       ? body.judgePersona
       : "supreme";
 
@@ -98,81 +99,97 @@ export async function POST(req: NextRequest) {
       ? String(body.publicSignKey)
       : null;
 
-    const id = randomUUID();
+    const id = globalThis.crypto.randomUUID();
     const caseNumber = generateCaseNumber();
     const appealCode = generateAppealCode();
     const now = Date.now();
 
-    await pool.query(
-      `INSERT INTO cases (
-        id, case_number, title, summary, category, judge_persona,
-        raw_correspondence, parsed_messages, party_a_name, party_b_name,
-        submitter_role, image_data_url, image_caption, status,
-        appeal_code, is_public, created_at, updated_at
-      ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'deliberating',$14,$15,$16,$16
-      )`,
-      [
-        id,
-        caseNumber,
-        title,
-        summary,
-        category,
-        judgePersona,
-        rawCorrespondence || null,
-        JSON.stringify(parsed.messages),
-        partyAName,
-        partyBName,
-        submitterRole,
-        imageDataUrl,
-        imageCaption,
-        appealCode,
-        isPublic,
-        now,
-      ]
-    );
-
-    // Record Petitioner as initial participant
-    await pool.query(
-      `INSERT INTO case_participants (id, case_id, name, role, public_sign_key, joined_at)
-       VALUES ($1, $2, $3, 'Petitioner', $4, $5)`,
-      [randomUUID(), id, submitterRole, publicSignKey, now]
-    );
-
-    // Record initial Exhibit A (WhatsApp log) and/or Exhibit B (Photo/Screenshot)
-    if (rawCorrespondence) {
-      await pool.query(
-        `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, created_at)
-         VALUES ($1, $2, 'Exhibit A', $3, $4, 'whatsapp_log', $5, $6, $7)`,
-        [
-          randomUUID(),
+    const statements = [
+      db
+        .prepare(
+          `INSERT INTO cases (
+            id, case_number, title, summary, category, judge_persona,
+            raw_correspondence, parsed_messages, party_a_name, party_b_name,
+            submitter_role, image_data_url, image_caption, status,
+            appeal_code, is_public, created_at, updated_at
+          ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'deliberating', ?, ?, ?, ?
+          )`
+        )
+        .bind(
+          id,
+          caseNumber,
+          title,
+          summary,
+          category,
+          judgePersona,
+          rawCorrespondence || null,
+          JSON.stringify(parsed.messages),
+          partyAName,
+          partyBName,
+          submitterRole,
+          imageDataUrl,
+          imageCaption,
+          appealCode,
+          isPublic ? 1 : 0,
+          now,
+          now
+        ),
+      db
+        .prepare(
+          `INSERT INTO case_participants (id, case_id, name, role, public_sign_key, joined_at)
+           VALUES (?, ?, ?, 'Petitioner', ?, ?)`
+        )
+        .bind(
+          globalThis.crypto.randomUUID(),
           id,
           submitterRole,
-          partyAName,
-          `WhatsApp Transcript (${parsed.messages.length || 1} entries)`,
-          rawCorrespondence,
-          now,
-        ]
+          publicSignKey,
+          now
+        ),
+    ];
+
+    if (rawCorrespondence) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, created_at)
+             VALUES (?, ?, 'Exhibit A', ?, ?, 'whatsapp_log', ?, ?, ?)`
+          )
+          .bind(
+            globalThis.crypto.randomUUID(),
+            id,
+            submitterRole,
+            partyAName,
+            `WhatsApp Transcript (${parsed.messages.length || 1} entries)`,
+            rawCorrespondence,
+            now
+          )
       );
     }
 
     if (imageDataUrl) {
-      await pool.query(
-        `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'image', $6, $7, $8, $9)`,
-        [
-          randomUUID(),
-          id,
-          rawCorrespondence ? "Exhibit B" : "Exhibit A",
-          submitterRole,
-          partyAName,
-          imageCaption || "Photographic / Screenshot Evidence",
-          imageCaption || "Submitted visual evidence",
-          imageDataUrl,
-          now,
-        ]
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO case_exhibits (id, case_id, exhibit_label, submitted_by, party_side, kind, title, content, image_url, created_at)
+             VALUES (?, ?, ?, ?, ?, 'image', ?, ?, ?, ?)`
+          )
+          .bind(
+            globalThis.crypto.randomUUID(),
+            id,
+            rawCorrespondence ? "Exhibit B" : "Exhibit A",
+            submitterRole,
+            partyAName,
+            imageCaption || "Photographic / Screenshot Evidence",
+            imageCaption || "Submitted visual evidence",
+            imageDataUrl,
+            now
+          )
       );
     }
+
+    await db.batch(statements);
 
     const created = await getCaseById(id);
     return NextResponse.json({ case: created }, { status: 201 });

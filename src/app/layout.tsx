@@ -27,9 +27,7 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.BASE_URL || "https://judge-khaki-sigma.vercel.app"
-  ),
+  metadataBase: new URL(process.env.BASE_URL || "https://judge.uriv.me"),
   title: "THE JUDGE — AI Courtroom for WhatsApp Chats & Real-World Disputes",
   description:
     "Paste a WhatsApp correspondence or upload a photo. The Honorable AI Judge analyzes the receipts, fact-checks claims, and issues an official verdict with exact fault percentages.",

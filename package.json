@@ -5,8 +5,14 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:worker": "node scripts/build-worker.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply judge-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply judge-db --remote",
+    "deploy": "wrangler deploy",
+    "bot:setup": "tsx scripts/register-agent.ts"
   },
   "dependencies": {
     "@alice-and-bot/core": "npm:@jsr/alice-and-bot__core@^1.0.40",
@@ -15,15 +21,13 @@
     "@jsr/prompt2bot__client": "^0.2.2",
     "@prompt2bot/client": "npm:@jsr/prompt2bot__client@^0.2.2",
     "@types/canvas-confetti": "^1.9.0",
-    "@types/pg": "^8.23.1",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.0",
     "lucide-react": "^1.59.0",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "next-themes": "^0.4.6",
-    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.22.0",
@@ -36,9 +40,12 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.25.0",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "tsx": "^4.19.4",
+    "typescript": "^5",
+    "wrangler": "^4.166.0"
   }
 }
