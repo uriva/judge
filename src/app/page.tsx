@@ -381,8 +381,22 @@ export default function HomePage() {
       </main>
 
       <footer className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-3 px-6 pb-8 text-xs text-neutral-400">
-        <span>No signup · anonymous · shareable summons</span>
-        <span className="font-mono text-[11px]">judge.uriv.me</span>
+        <span>No signup · anonymous · entertainment only</span>
+        <div className="flex items-center gap-4">
+          <Link
+            href="/privacy"
+            className="transition-colors hover:text-neutral-700 dark:hover:text-neutral-200"
+          >
+            Privacy
+          </Link>
+          <Link
+            href="/terms"
+            className="transition-colors hover:text-neutral-700 dark:hover:text-neutral-200"
+          >
+            Terms
+          </Link>
+          <span className="font-mono text-[11px]">judge.uriv.me</span>
+        </div>
       </footer>
     </div>
   );
