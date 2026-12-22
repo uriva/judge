@@ -2,76 +2,61 @@
 
 const CASES_STORAGE_KEY = "judge_my_case_ids";
 const CASE_CONVERSATIONS_STORAGE_KEY = "judge_case_conversations";
+const MAX_STORED_CASES = 50;
+const MAX_STORED_CONVERSATIONS = 100;
+const CONV_KEY_SUFFIX_LEN = 24;
 
-export function getLocalCaseIds(): string[] {
-  if (typeof window === "undefined") return [];
+const readStorageJson = <T>(key: string, guard: (value: unknown) => value is T, fallback: T): T => {
+  if (typeof window === "undefined") return fallback;
   try {
-    const raw = localStorage.getItem(CASES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    return guard(parsed) ? parsed : fallback;
   } catch {
-    return [];
+    return fallback;
   }
-}
+};
 
-export function saveLocalCaseId(caseId: string): void {
+const writeStorageJson = (key: string, value: unknown): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+};
+
+const isStringArray = (value: unknown): value is string[] => Array.isArray(value);
+
+const isRecord = (value: unknown): value is Record<string, string> =>
+  Boolean(value) && typeof value === "object";
+
+const convKey = (caseId: string, publicSignKey: string): string =>
+  `${caseId}:${publicSignKey.slice(-CONV_KEY_SUFFIX_LEN)}`;
+
+const readConversationMap = (): Record<string, string> =>
+  readStorageJson(CASE_CONVERSATIONS_STORAGE_KEY, isRecord, {});
+
+export const getLocalCaseIds = (): string[] =>
+  readStorageJson(CASES_STORAGE_KEY, isStringArray, []);
+
+export const saveLocalCaseId = (caseId: string): void => {
   if (typeof window === "undefined" || !caseId) return;
-  try {
-    const existing = getLocalCaseIds();
-    if (!existing.includes(caseId)) {
-      localStorage.setItem(
-        CASES_STORAGE_KEY,
-        JSON.stringify([caseId, ...existing].slice(0, 50))
-      );
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
+  const existing = getLocalCaseIds();
+  if (existing.includes(caseId)) return;
+  writeStorageJson(CASES_STORAGE_KEY, [caseId, ...existing].slice(0, MAX_STORED_CASES));
+};
 
-function readConversationMap(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(CASE_CONVERSATIONS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+export const getLocalCaseConversation = (caseId: string, publicSignKey: string): string | null =>
+  caseId && publicSignKey ? readConversationMap()[convKey(caseId, publicSignKey)] || null : null;
 
-function convKey(caseId: string, publicSignKey: string): string {
-  return `${caseId}:${publicSignKey.slice(-24)}`;
-}
-
-export function getLocalCaseConversation(
-  caseId: string,
-  publicSignKey: string
-): string | null {
-  if (!caseId || !publicSignKey) return null;
-  const map = readConversationMap();
-  return map[convKey(caseId, publicSignKey)] || null;
-}
-
-export function saveLocalCaseConversation(
+export const saveLocalCaseConversation = (
   caseId: string,
   publicSignKey: string,
-  conversationId: string
-): void {
-  if (typeof window === "undefined" || !caseId || !publicSignKey || !conversationId) {
-    return;
-  }
-  try {
-    const map = readConversationMap();
-    map[convKey(caseId, publicSignKey)] = conversationId;
-    const entries = Object.entries(map).slice(-100);
-    localStorage.setItem(
-      CASE_CONVERSATIONS_STORAGE_KEY,
-      JSON.stringify(Object.fromEntries(entries))
-    );
-  } catch {
-    // ignore storage errors
-  }
-}
+  conversationId: string,
+): void => {
+  if (typeof window === "undefined" || !caseId || !publicSignKey || !conversationId) return;
+  const updated = { ...readConversationMap(), [convKey(caseId, publicSignKey)]: conversationId };
+  writeStorageJson(
+    CASE_CONVERSATIONS_STORAGE_KEY,
+    Object.fromEntries(Object.entries(updated).slice(-MAX_STORED_CONVERSATIONS)),
+  );
+};

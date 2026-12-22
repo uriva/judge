@@ -22,79 +22,57 @@ const WHATSAPP_PATTERNS = [
 ];
 
 const SIMPLE_SPEAKER_PATTERN = /^([A-Za-z\u0590-\u05FF0-9_][A-Za-z\u0590-\u05FF0-9_\s\.\-]{0,28}):\s+(.+)$/;
+const BIDI_CHARS_RE = /[\u200e\u200f\u202a\u202c]/g;
+const LINE_SPLIT_RE = /\r?\n/;
+const IGNORED_SIMPLE_PREFIXES = ["http", "case", "note"] as const;
 
-export function parseWhatsAppCorrespondence(raw: string): ParsedCorrespondence {
+type ParsedLine = { sender: string; text: string; timestamp?: string };
+
+const parseWhatsAppLine = (line: string): ParsedLine | null => {
+  const match = WHATSAPP_PATTERNS.map((pattern) => line.match(pattern)).find(Boolean);
+  return match ? { timestamp: match[1].trim(), sender: match[2].trim(), text: match[3].trim() } : null;
+};
+
+const parseSimpleLine = (line: string): ParsedLine | null => {
+  const match = line.match(SIMPLE_SPEAKER_PATTERN);
+  if (!match) return null;
+  const sender = match[1].trim();
+  return IGNORED_SIMPLE_PREFIXES.some((prefix) => sender.toLowerCase().startsWith(prefix))
+    ? null
+    : { sender, text: match[2].trim() };
+};
+
+const parseMessageLine = (line: string): ParsedLine | null =>
+  parseWhatsAppLine(line) ?? parseSimpleLine(line);
+
+const foldLine = (messages: ParsedChatMessage[], line: string): ParsedChatMessage[] => {
+  const parsed = parseMessageLine(line);
+  return parsed
+    ? [...messages, { id: `msg-${messages.length + 1}`, ...parsed }]
+    : !messages.length
+      ? messages
+      : [...messages.slice(0, -1), { ...messages[messages.length - 1], text: `${messages[messages.length - 1].text}\n${line}` }];
+};
+
+export const parseWhatsAppCorrespondence = (raw: string): ParsedCorrespondence => {
   if (!raw || !raw.trim()) {
     return { messages: [], speakers: [], isStructuredChat: false };
   }
 
-  const lines = raw
-    .replace(/\u200e|\u200f|\u202a|\u202c/g, "")
-    .split(/\r?\n/);
+  const messages = raw
+    .replace(BIDI_CHARS_RE, "")
+    .split(LINE_SPLIT_RE)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .reduce(foldLine, []);
 
-  const messages: ParsedChatMessage[] = [];
-  const speakerSet = new Set<string>();
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    let matched = false;
-
-    for (const pattern of WHATSAPP_PATTERNS) {
-      const m = line.match(pattern);
-      if (m) {
-        const timestamp = m[1].trim();
-        const sender = m[2].trim();
-        const text = m[3].trim();
-        speakerSet.add(sender);
-        messages.push({
-          id: `msg-${messages.length + 1}`,
-          sender,
-          timestamp,
-          text,
-        });
-        matched = true;
-        break;
-      }
-    }
-
-    if (!matched) {
-      const simpleMatch = line.match(SIMPLE_SPEAKER_PATTERN);
-      if (
-        simpleMatch &&
-        !simpleMatch[1].toLowerCase().startsWith("http") &&
-        !simpleMatch[1].toLowerCase().startsWith("case") &&
-        !simpleMatch[1].toLowerCase().startsWith("note")
-      ) {
-        const sender = simpleMatch[1].trim();
-        const text = simpleMatch[2].trim();
-        speakerSet.add(sender);
-        messages.push({
-          id: `msg-${messages.length + 1}`,
-          sender,
-          text,
-        });
-        matched = true;
-      }
-    }
-
-    if (!matched) {
-      if (messages.length > 0) {
-        messages[messages.length - 1].text += `\n${line}`;
-      }
-    }
-  }
-
-  const speakers = Array.from(speakerSet);
-  const isStructuredChat = messages.length >= 2 && speakers.length >= 2;
-
+  const speakers = Array.from(new Set(messages.map(({ sender }) => sender)));
   return {
     messages,
     speakers,
-    isStructuredChat,
+    isStructuredChat: messages.length >= 2 && speakers.length >= 2,
   };
-}
+};
 
 export interface SampleCasePreset {
   label: string;
