@@ -51,47 +51,37 @@ People bring you pasted WhatsApp correspondence, screenshots, photos of real-wor
 5. **Language Matching**:
    - Respond in the same language the user or WhatsApp correspondence uses (e.g., if the WhatsApp chat is in Hebrew, deliver your courtroom response and tool fields in natural, sharp Hebrew; if in English, use English).`;
 
+const formatListSection = <T>(
+  items: T[],
+  formatItem: (item: T, index: number) => string,
+  emptyFallback: string,
+): string => (items.length > 0 ? items.map(formatItem).join("\n") : emptyFallback);
+
 export function buildJudgeConversationContext(caseData: CaseRecord): string {
-  const persona =
-    PERSONA_DESCRIPTIONS[caseData.judgePersona] || PERSONA_DESCRIPTIONS.supreme;
-
-  const findingsText =
-    caseData.findings.length > 0
-      ? caseData.findings
-          .map(
-            (f, i) =>
-              `${i + 1}. [${f.findingType.toUpperCase()} — ${f.attributedTo} (${f.impact})]: ${f.statement}${
-                f.quoteOrProof ? ` | Proof: "${f.quoteOrProof}"` : ""
-              }`
-          )
-          .join("\n")
-      : "(No findings logged on the docket yet — call `log_finding` to record key admissions, contradictions, or visual evidence!)";
-
-  const researchText =
-    caseData.research.length > 0
-      ? caseData.research
-          .map(
-            (r, i) =>
-              `${i + 1}. Query: "${r.query}" -> ${r.factSummary}${
-                r.sourceUrl ? ` (${r.sourceUrl})` : ""
-              }`
-          )
-          .join("\n")
-      : "(No external web research logged yet — if any factual claim, price, or rule can be verified online, search and call `log_web_research`.)";
-
-  const exhibitsText =
-    caseData.exhibits.length > 0
-      ? caseData.exhibits
-          .map(
-            (e, i) =>
-              `${i + 1}. [${e.exhibitLabel}] (${e.kind} by ${e.submittedBy} / ${e.partySide}): ${e.title}${
-                e.content ? `\n   Content: ${e.content}` : ""
-              }`
-          )
-          .join("\n")
-      : "(No supplementary exhibits filed yet)";
-
+  const persona = PERSONA_DESCRIPTIONS[caseData.judgePersona] || PERSONA_DESCRIPTIONS.supreme;
   const sides = getVerdictSides(caseData);
+
+  const findingsText = formatListSection(
+    caseData.findings,
+    ({ findingType, attributedTo, impact, statement, quoteOrProof }, i) =>
+      `${i + 1}. [${findingType.toUpperCase()} — ${attributedTo} (${impact})]: ${statement}${quoteOrProof ? ` | Proof: "${quoteOrProof}"` : ""}`,
+    "(No findings logged on the docket yet — call `log_finding` to record key admissions, contradictions, or visual evidence!)",
+  );
+
+  const researchText = formatListSection(
+    caseData.research,
+    ({ query, factSummary, sourceUrl }, i) =>
+      `${i + 1}. Query: "${query}" -> ${factSummary}${sourceUrl ? ` (${sourceUrl})` : ""}`,
+    "(No external web research logged yet — if any factual claim, price, or rule can be verified online, search and call `log_web_research`.)",
+  );
+
+  const exhibitsText = formatListSection(
+    caseData.exhibits,
+    ({ exhibitLabel, kind, submittedBy, partySide, title, content }, i) =>
+      `${i + 1}. [${exhibitLabel}] (${kind} by ${submittedBy} / ${partySide}): ${title}${content ? `\n   Content: ${content}` : ""}`,
+    "(No supplementary exhibits filed yet)",
+  );
+
   const currentVerdictText =
     caseData.verdictHeadline && sides
       ? `CURRENT VERDICT ON RECORD (${caseData.status.toUpperCase()}):
@@ -114,16 +104,8 @@ ${persona.instructions}
 - **Party B**: ${caseData.partyBName}
 - **Filed By**: ${caseData.submitterRole}
 - **Petitioner's Charge / Summary**: ${caseData.summary}
-${
-  caseData.imageCaption
-    ? `- **Visual Evidence Caption**: ${caseData.imageCaption}`
-    : ""
-}
-${
-  caseData.imageDataUrl
-    ? `- **Photo / Screenshot Evidence**: Attached in case file (and sent as image attachment in conversation).`
-    : ""
-}
+${caseData.imageCaption ? `- **Visual Evidence Caption**: ${caseData.imageCaption}` : ""}
+${caseData.imageDataUrl ? `- **Photo / Screenshot Evidence**: Attached in case file (and sent as image attachment in conversation).` : ""}
 
 ### SUBMITTED WHATSAPP / TEXT CORRESPONDENCE:
 \`\`\`

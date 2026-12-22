@@ -40,9 +40,7 @@ export const storeLocalCredentials = (credentials: Credentials) => {
 
 let pendingIdentityPromise: Promise<Credentials> | null = null;
 
-export const ensureAliceIdentity = async (
-  displayName: string = "Petitioner"
-): Promise<Credentials> => {
+export const ensureAliceIdentity = async (displayName: string = "Petitioner"): Promise<Credentials> => {
   const existing = loadLocalCredentials();
   if (existing) return existing;
 
@@ -56,17 +54,15 @@ export const ensureAliceIdentity = async (
         pendingIdentityPromise = null;
       });
   }
-
   return pendingIdentityPromise;
 };
 
 export const hasConversationAccess = async (
   conversationId: string,
-  credentials: Credentials
+  credentials: Credentials,
 ): Promise<boolean> => {
   try {
-    const res = await getConversationInfo(conversationId, credentials);
-    return "conversationInfo" in res;
+    return "conversationInfo" in (await getConversationInfo(conversationId, credentials));
   } catch {
     return false;
   }
@@ -83,24 +79,29 @@ export const createCaseConversation = async ({
   participantKeys: string[];
   credentials: Credentials;
 }): Promise<{ conversationId: string } | { error: string }> => {
-  const allParticipants = Array.from(
-    new Set([...participantKeys, JUDGE_BOT_KEY])
-  );
-
   const result = await createConversation(
-    allParticipants,
+    Array.from(new Set([...participantKeys, JUDGE_BOT_KEY])),
     `${caseNumber}: ${title}`,
-    credentials
+    credentials,
   );
+  return "conversationId" in result
+    ? { conversationId: result.conversationId }
+    : { error: ("error" in result && result.error) || "Failed to create courtroom session" };
+};
 
-  if ("conversationId" in result) {
-    return { conversationId: result.conversationId };
+const tryUploadAttachment = async (
+  credentials: Credentials,
+  conversationId: string,
+  file: File,
+): Promise<Attachment[]> => {
+  try {
+    const conversationKey = await getConversationKey(credentials, conversationId);
+    const uploaded = await uploadAttachment({ credentials, conversationId, conversationKey, file });
+    return "error" in uploaded ? [] : [uploaded];
+  } catch (err) {
+    console.warn("Could not upload attachment to AliceChat:", err);
+    return [];
   }
-
-  return {
-    error:
-      ("error" in result && result.error) || "Failed to create courtroom session",
-  };
 };
 
 export const sendOpeningCaseBrief = async ({
@@ -114,28 +115,7 @@ export const sendOpeningCaseBrief = async ({
   briefText: string;
   imageFile?: File | null;
 }) => {
-  const attachments: Attachment[] = [];
-
-  if (imageFile) {
-    try {
-      const conversationKey = await getConversationKey(
-        credentials,
-        conversationId
-      );
-      const uploaded = await uploadAttachment({
-        credentials,
-        conversationId,
-        conversationKey,
-        file: imageFile,
-      });
-      if (!("error" in uploaded)) {
-        attachments.push(uploaded);
-      }
-    } catch (err) {
-      console.warn("Could not upload attachment to AliceChat:", err);
-    }
-  }
-
+  const attachments = imageFile ? await tryUploadAttachment(credentials, conversationId, imageFile) : [];
   await sendMessage({
     credentials,
     conversation: conversationId,
