@@ -3,13 +3,15 @@ import { BASE_JUDGE_PROMPT } from "../src/lib/judge-prompt";
 import { getJudgeTools } from "../src/lib/judge-tools";
 
 const baseUrl = process.env.BASE_URL || "https://judge.uriv.me";
-const apiToken =
-  process.env.PROMPT2BOT_API_TOKEN ||
-  "REDACTED";
+const apiToken = process.env.PROMPT2BOT_API_TOKEN || "";
 const botId =
   process.env.PROMPT2BOT_BOT_ID || "ddfea796-534c-4eb9-b824-d729dfe1f31c";
 
 async function main() {
+  if (!apiToken) {
+    console.error("[register-agent] PROMPT2BOT_API_TOKEN environment variable is required.");
+    process.exit(1);
+  }
   console.log(`[register-agent] Target Judge bot: ${botId}`);
   console.log(`[register-agent] Base URL: ${baseUrl}`);
 

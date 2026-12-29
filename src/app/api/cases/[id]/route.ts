@@ -9,10 +9,7 @@ import {
 } from "@/lib/db";
 
 function getWebhookSecret(): string {
-  return (
-    process.env.PROMPT2BOT_WEBHOOK_SECRET ||
-    "REDACTED"
-  );
+  return process.env.PROMPT2BOT_WEBHOOK_SECRET || "";
 }
 
 function parseDataUrl(dataUrl?: string | null): {

@@ -10,12 +10,8 @@ import { TOOL_NAMES } from "@/lib/judge-tools";
 import { buildJudgeConversationContext } from "@/lib/judge-prompt";
 
 function getSecretsToTry(): string[] {
-  const webhookSecret =
-    process.env.PROMPT2BOT_WEBHOOK_SECRET ||
-    "REDACTED";
-  const apiToken =
-    process.env.PROMPT2BOT_API_TOKEN ||
-    "REDACTED";
+  const webhookSecret = process.env.PROMPT2BOT_WEBHOOK_SECRET || "";
+  const apiToken = process.env.PROMPT2BOT_API_TOKEN || "";
   return [webhookSecret, apiToken].filter(Boolean);
 }
 
