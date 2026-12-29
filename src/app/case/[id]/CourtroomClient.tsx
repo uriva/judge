@@ -16,9 +16,12 @@ import {
   type Credentials,
 } from "@/lib/alice-and-bot";
 import {
+  getLocalCaseAppealToken,
   getLocalCaseConversation,
+  getLocalCaseToken,
   saveLocalCaseConversation,
   saveLocalCaseId,
+  saveLocalCaseToken,
 } from "@/lib/case-storage";
 import { PERSONA_DESCRIPTIONS } from "@/lib/judge-prompt";
 import { Navbar } from "@/components/Navbar";
@@ -73,6 +76,18 @@ export default function CourtroomClient({
         )
       : rawCaseIdOrCode;
   const [caseData, setCaseData] = useState<CaseRecord | null>(null);
+  const [accessRole, setAccessRole] = useState<"owner" | "participant" | "public">("public");
+  const [caseToken, setCaseToken] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(window.location.search);
+    const urlToken = hashParams.get("token") || queryParams.get("token");
+    if (urlToken) {
+      saveLocalCaseToken(caseIdOrCode, urlToken);
+      return urlToken;
+    }
+    return getLocalCaseToken(caseIdOrCode);
+  });
   const [serverMyConversationId, setServerMyConversationId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -97,14 +112,40 @@ export default function CourtroomClient({
   const provisioningRef = useRef(false);
   const celebratedVerdictRef = useRef<string | null>(null);
 
+  // Absorb token from URL hash/query into localStorage and strip it from address bar
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(window.location.search);
+    const urlToken = hashParams.get("token") || queryParams.get("token");
+    if (urlToken) {
+      saveLocalCaseToken(caseIdOrCode, urlToken);
+      setCaseToken(urlToken);
+      const cleanUrl = `${window.location.pathname}`;
+      window.history.replaceState(null, "", cleanUrl);
+    } else {
+      const stored = getLocalCaseToken(caseIdOrCode);
+      if (stored && stored !== caseToken) setCaseToken(stored);
+    }
+  }, [caseIdOrCode, caseToken]);
+
   const fetchCase = useCallback(async () => {
     try {
       const keyParam = credentials?.publicSignKey
         ? `?key=${encodeURIComponent(credentials.publicSignKey)}`
         : "";
+      const activeToken =
+        caseToken ||
+        getLocalCaseToken(caseIdOrCode) ||
+        (caseData?.id ? getLocalCaseToken(caseData.id) : null);
       const res = await fetch(
         `/api/cases/${encodeURIComponent(caseIdOrCode)}${keyParam}`,
-        { cache: "no-store" }
+        {
+          cache: "no-store",
+          headers: activeToken
+            ? { Authorization: `Bearer ${activeToken}` }
+            : undefined,
+        }
       );
       if (!res.ok) {
         setIsLoading(false);
@@ -113,6 +154,16 @@ export default function CourtroomClient({
       const data = await res.json();
       if (data.case) {
         setCaseData(data.case);
+        if (
+          data.accessRole === "owner" ||
+          data.accessRole === "participant" ||
+          data.accessRole === "public"
+        ) {
+          setAccessRole(data.accessRole);
+        }
+        if (activeToken && data.case.id !== caseIdOrCode) {
+          saveLocalCaseToken(data.case.id, activeToken);
+        }
         if (data.myConversationId) {
           setServerMyConversationId(data.myConversationId);
         }
@@ -123,7 +174,7 @@ export default function CourtroomClient({
     } finally {
       setIsLoading(false);
     }
-  }, [caseIdOrCode, credentials?.publicSignKey]);
+  }, [caseIdOrCode, credentials?.publicSignKey, caseToken, caseData?.id]);
 
   useEffect(() => {
     fetchCase();
@@ -219,16 +270,22 @@ export default function CourtroomClient({
             convRes.conversationId
           );
 
-          await fetch(`/api/cases/${caseData.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "link_conversation",
-              conversationId: convRes.conversationId,
-              publicSignKey: credentials.publicSignKey,
-              triggerJudge: false,
-            }),
-          });
+          const activeToken =
+            caseToken || getLocalCaseToken(caseData.id) || getLocalCaseToken(caseIdOrCode);
+          if (activeToken) {
+            await fetch(`/api/cases/${caseData.id}`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${activeToken}`,
+              },
+              body: JSON.stringify({
+                action: "link_conversation",
+                conversationId: convRes.conversationId,
+                publicSignKey: credentials.publicSignKey,
+              }),
+            });
+          }
 
           setActiveConversationId(convRes.conversationId);
 
@@ -323,9 +380,17 @@ export default function CourtroomClient({
 
     setSubmittingExhibit(true);
     try {
+      const activeToken =
+        caseToken || getLocalCaseToken(caseData.id) || getLocalCaseToken(caseIdOrCode);
+      if (!activeToken) {
+        throw new Error("Only the case creator can file petitioner exhibits.");
+      }
       const res = await fetch(`/api/cases/${caseData.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${activeToken}`,
+        },
         body: JSON.stringify({
           action: "add_exhibit",
           submittedBy: caseData.submitterRole,
@@ -336,7 +401,10 @@ export default function CourtroomClient({
           conversationId: activeConversationId || undefined,
         }),
       });
-      if (!res.ok) throw new Error("Failed to submit exhibit");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to submit exhibit");
+      }
       const data = await res.json();
       setCaseData(data.case);
       setExhibitTitle("");
@@ -362,9 +430,17 @@ export default function CourtroomClient({
 
     setSubmittingAppeal(true);
     try {
+      const activeToken =
+        caseToken || getLocalCaseToken(caseData.id) || getLocalCaseToken(caseIdOrCode);
+      if (!activeToken) {
+        throw new Error("Open the case via the official summons link to file an appeal.");
+      }
       const res = await fetch(`/api/cases/${caseData.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${activeToken}`,
+        },
         body: JSON.stringify({
           action: "submit_appeal",
           appellantName: appellantName.trim() || caseData.partyBName,
@@ -374,7 +450,10 @@ export default function CourtroomClient({
           conversationId: activeConversationId || undefined,
         }),
       });
-      if (!res.ok) throw new Error("Failed to file appeal");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to file appeal");
+      }
       const data = await res.json();
       setCaseData(data.case);
       setAppealTestimony("");
@@ -434,10 +513,16 @@ export default function CourtroomClient({
   const personaInfo =
     PERSONA_DESCRIPTIONS[caseData.judgePersona] || PERSONA_DESCRIPTIONS.supreme;
 
-  const caseUrl =
+  const storedAppealToken = getLocalCaseAppealToken(caseData.id);
+  const baseCaseUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/case/${caseData.id}`
       : `https://judge.uriv.me/case/${caseData.id}`;
+  const caseUrl = storedAppealToken
+    ? `${baseCaseUrl}#token=${encodeURIComponent(storedAppealToken)}`
+    : baseCaseUrl;
+  const canAddExhibit = accessRole === "owner";
+  const canSubmitAppeal = accessRole === "owner" || accessRole === "participant";
 
   const handleShareToWhatsApp = () => {
     const text =
@@ -797,7 +882,7 @@ export default function CourtroomClient({
                           <p className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                             {r.factSummary}
                           </p>
-                          {r.sourceUrl && (
+                          {r.sourceUrl && /^https?:\/\//i.test(r.sourceUrl) && (
                             <a
                               href={r.sourceUrl}
                               target="_blank"
@@ -884,51 +969,57 @@ export default function CourtroomClient({
                   </div>
                 ))}
 
-              <form
-                onSubmit={handleAddExhibit}
-                className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/40"
-              >
-                <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
-                  + submit receipt or photo
-                </span>
-                <Input
-                  placeholder="Exhibit title (e.g. Uber receipt)"
-                  value={exhibitTitle}
-                  onChange={(e) => setExhibitTitle(e.target.value)}
-                  className="h-9 rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
-                />
-                <Textarea
-                  placeholder="Paste extra messages or context…"
-                  value={exhibitContent}
-                  onChange={(e) => setExhibitContent(e.target.value)}
-                  rows={2}
-                  className="rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>
-                      {exhibitImage ? "image attached" : "attach screenshot"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleImageFileSelect(e, setExhibitImage)
-                      }
-                    />
-                  </label>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={submittingExhibit}
-                    className="h-8 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
-                  >
-                    {submittingExhibit ? "Filing…" : "File exhibit"}
-                  </Button>
+              {canAddExhibit ? (
+                <form
+                  onSubmit={handleAddExhibit}
+                  className="space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-neutral-800 dark:bg-neutral-900/40"
+                >
+                  <span className="block font-mono text-[10px] uppercase tracking-wider text-neutral-400">
+                    + submit receipt or photo
+                  </span>
+                  <Input
+                    placeholder="Exhibit title (e.g. Uber receipt)"
+                    value={exhibitTitle}
+                    onChange={(e) => setExhibitTitle(e.target.value)}
+                    className="h-9 rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
+                  />
+                  <Textarea
+                    placeholder="Paste extra messages or context…"
+                    value={exhibitContent}
+                    onChange={(e) => setExhibitContent(e.target.value)}
+                    rows={2}
+                    className="rounded-xl border-neutral-200 bg-white text-xs dark:border-neutral-800 dark:bg-neutral-950"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>
+                        {exhibitImage ? "image attached" : "attach screenshot"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleImageFileSelect(e, setExhibitImage)
+                        }
+                      />
+                    </label>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={submittingExhibit}
+                      className="h-8 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
+                    >
+                      {submittingExhibit ? "Filing…" : "File exhibit"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="rounded-xl border border-dashed border-neutral-200 p-3.5 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                  Read-only docket view. Only the case petitioner can file additional exhibits.
                 </div>
-              </form>
+              )}
             </TabsContent>
 
             {/* Appeal */}
@@ -972,60 +1063,66 @@ export default function CourtroomClient({
                 </div>
               </div>
 
-              <form
-                onSubmit={handleSubmitAppeal}
-                className="space-y-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800"
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="h-3.5 w-3.5 text-neutral-400" />
-                  <h4 className="text-sm font-semibold">
-                    Counter-appeal ({caseData.partyBName})
-                  </h4>
+              {canSubmitAppeal ? (
+                <form
+                  onSubmit={handleSubmitAppeal}
+                  className="space-y-3 rounded-xl border border-neutral-200 p-4 dark:border-neutral-800"
+                >
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="h-3.5 w-3.5 text-neutral-400" />
+                    <h4 className="text-sm font-semibold">
+                      Counter-appeal ({caseData.partyBName})
+                    </h4>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    Presenting the other side? The Judge reviews your appeal and
+                    either upholds or overturns the verdict.
+                  </p>
+
+                  <Input
+                    placeholder={`Your name (e.g. ${caseData.partyBName})`}
+                    value={appellantName}
+                    onChange={(e) => setAppellantName(e.target.value)}
+                    className="h-9 rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
+                  />
+
+                  <Textarea
+                    placeholder="Your defense, missing context, or the rest of the thread they left out…"
+                    value={appealTestimony}
+                    onChange={(e) => setAppealTestimony(e.target.value)}
+                    rows={4}
+                    className="rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
+                  />
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>
+                        {appealImage ? "proof attached" : "attach proof"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleImageFileSelect(e, setAppealImage)}
+                      />
+                    </label>
+
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={submittingAppeal}
+                      className="h-9 gap-1.5 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
+                    >
+                      {submittingAppeal ? "Submitting…" : "File appeal"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="rounded-xl border border-dashed border-neutral-200 p-4 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                  Counter-appeals require the official summons link from the case creator.
                 </div>
-                <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-                  Presenting the other side? The Judge reviews your appeal and
-                  either upholds or overturns the verdict.
-                </p>
-
-                <Input
-                  placeholder={`Your name (e.g. ${caseData.partyBName})`}
-                  value={appellantName}
-                  onChange={(e) => setAppellantName(e.target.value)}
-                  className="h-9 rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
-                />
-
-                <Textarea
-                  placeholder="Your defense, missing context, or the rest of the thread they left out…"
-                  value={appealTestimony}
-                  onChange={(e) => setAppealTestimony(e.target.value)}
-                  rows={4}
-                  className="rounded-xl border-neutral-200 text-xs dark:border-neutral-800"
-                />
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>
-                      {appealImage ? "proof attached" : "attach proof"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImageFileSelect(e, setAppealImage)}
-                    />
-                  </label>
-
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={submittingAppeal}
-                    className="h-9 gap-1.5 rounded-full bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
-                  >
-                    {submittingAppeal ? "Submitting…" : "File appeal"}
-                  </Button>
-                </div>
-              </form>
+              )}
             </TabsContent>
           </Tabs>
         </div>

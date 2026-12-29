@@ -1,5 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ensureDb, getCaseById, listPublicCases } from "@/lib/db";
+import {
+  ensureDb,
+  getCaseAuthHashes,
+  getCaseById,
+  listPublicCases,
+  type CaseRecord,
+} from "@/lib/db";
+import {
+  generateCaseToken,
+  hashCaseToken,
+  verifyCaseToken,
+} from "@/lib/case-auth";
 import { parseWhatsAppCorrespondence } from "@/lib/whatsapp-parser";
 
 function generateCaseNumber(): string {
@@ -33,8 +44,31 @@ export async function GET(req: NextRequest) {
       .filter(Boolean)
       .slice(0, 30);
 
-    const myCasesResults = await Promise.all(ids.map((id) => getCaseById(id)));
-    const myCases = myCasesResults.filter(Boolean);
+    let tokensMap: Record<string, string> = {};
+    const rawTokensHeader = req.headers.get("x-case-tokens");
+    if (rawTokensHeader) {
+      try {
+        const parsed = JSON.parse(rawTokensHeader);
+        if (parsed && typeof parsed === "object") {
+          tokensMap = parsed as Record<string, string>;
+        }
+      } catch {
+        tokensMap = {};
+      }
+    }
+
+    const myCasesResults = await Promise.all(
+      ids.map(async (id): Promise<CaseRecord | null> => {
+        const c = await getCaseById(id);
+        if (!c) return null;
+        if (c.isPublic) return c;
+        const token = typeof tokensMap[c.id] === "string" ? tokensMap[c.id] : null;
+        const hashes = await getCaseAuthHashes(c.id);
+        const role = await verifyCaseToken(token, hashes);
+        return role ? c : null;
+      })
+    );
+    const myCases = myCasesResults.filter((c): c is CaseRecord => Boolean(c));
 
     return NextResponse.json({
       cases: publicCases,
@@ -102,6 +136,12 @@ export async function POST(req: NextRequest) {
     const id = globalThis.crypto.randomUUID();
     const caseNumber = generateCaseNumber();
     const appealCode = generateAppealCode();
+    const ownerToken = generateCaseToken();
+    const appealToken = generateCaseToken();
+    const [ownerTokenHash, appealTokenHash] = await Promise.all([
+      hashCaseToken(ownerToken),
+      hashCaseToken(appealToken),
+    ]);
     const now = Date.now();
 
     const statements = [
@@ -111,9 +151,10 @@ export async function POST(req: NextRequest) {
             id, case_number, title, summary, category, judge_persona,
             raw_correspondence, parsed_messages, party_a_name, party_b_name,
             submitter_role, image_data_url, image_caption, status,
-            appeal_code, is_public, created_at, updated_at
+            appeal_code, is_public, owner_token_hash, appeal_token_hash,
+            created_at, updated_at
           ) VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'deliberating', ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'deliberating', ?, ?, ?, ?, ?, ?
           )`
         )
         .bind(
@@ -132,6 +173,8 @@ export async function POST(req: NextRequest) {
           imageCaption,
           appealCode,
           isPublic ? 1 : 0,
+          ownerTokenHash,
+          appealTokenHash,
           now,
           now
         ),
@@ -192,7 +235,10 @@ export async function POST(req: NextRequest) {
     await db.batch(statements);
 
     const created = await getCaseById(id);
-    return NextResponse.json({ case: created }, { status: 201 });
+    return NextResponse.json(
+      { case: created, ownerToken, appealToken },
+      { status: 201 }
+    );
   } catch (err: any) {
     console.error("[POST /api/cases] Error:", err);
     return NextResponse.json(

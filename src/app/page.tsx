@@ -17,8 +17,11 @@ import {
 } from "@/lib/alice-and-bot";
 import {
   getLocalCaseIds,
+  getLocalCaseTokens,
+  saveLocalCaseAppealToken,
   saveLocalCaseConversation,
   saveLocalCaseId,
+  saveLocalCaseToken,
 } from "@/lib/case-storage";
 import { Navbar } from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
@@ -83,9 +86,18 @@ export default function HomePage() {
   // Load Public Docket & User's Local Cases
   useEffect(() => {
     const localIds = getLocalCaseIds();
+    const localTokens = getLocalCaseTokens();
+    const scopedTokens: Record<string, string> = {};
+    for (const id of localIds) {
+      if (localTokens[id]) scopedTokens[id] = localTokens[id];
+    }
     const query =
       localIds.length > 0 ? `?ids=${encodeURIComponent(localIds.join(","))}` : "";
-    fetch(`/api/cases${query}`)
+    const headers: Record<string, string> = {};
+    if (Object.keys(scopedTokens).length > 0) {
+      headers["X-Case-Tokens"] = JSON.stringify(scopedTokens);
+    }
+    fetch(`/api/cases${query}`, { headers })
       .then((r) => r.json())
       .then((data) => {
         if (data.cases) setPublicCases(data.cases);
@@ -157,10 +169,18 @@ export default function HomePage() {
         throw new Error("Failed to register case");
       }
 
-      const { case: createdCase } = (await createRes.json()) as {
+      const {
+        case: createdCase,
+        ownerToken,
+        appealToken,
+      } = (await createRes.json()) as {
         case: CaseRecord;
+        ownerToken?: string;
+        appealToken?: string;
       };
       saveLocalCaseId(createdCase.id);
+      if (ownerToken) saveLocalCaseToken(createdCase.id, ownerToken);
+      if (appealToken) saveLocalCaseAppealToken(createdCase.id, appealToken);
 
       setSubmitStep("Summoning The Judge...");
       const convRes = await createCaseConversation({
@@ -178,12 +198,14 @@ export default function HomePage() {
         );
         await fetch(`/api/cases/${createdCase.id}`, {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(ownerToken ? { Authorization: `Bearer ${ownerToken}` } : {}),
+          },
           body: JSON.stringify({
             action: "link_conversation",
             conversationId: convRes.conversationId,
             publicSignKey: creds.publicSignKey,
-            triggerJudge: false,
           }),
         });
 

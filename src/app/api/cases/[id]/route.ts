@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { injectContext } from "@/lib/p2b-client";
 import {
   ensureDb,
+  getCaseAuthHashes,
   getCaseByAppealCode,
   getCaseById,
   getConversationIdForCaseAndKey,
+  isConversationLinkedToCase,
   linkCaseConversation,
 } from "@/lib/db";
+import { extractCaseToken, verifyCaseToken } from "@/lib/case-auth";
 
 function getWebhookSecret(): string {
   return process.env.PROMPT2BOT_WEBHOOK_SECRET || "";
@@ -38,12 +41,33 @@ export async function GET(
     if (!caseRecord) {
       return NextResponse.json({ error: "Case not found" }, { status: 404 });
     }
+
+    const token = extractCaseToken(req);
+    const hashes = await getCaseAuthHashes(caseRecord.id);
+    const role = await verifyCaseToken(token, hashes);
+
+    if (!caseRecord.isPublic) {
+      if (!token) {
+        return NextResponse.json(
+          { error: "Authentication required for private case" },
+          { status: 401 }
+        );
+      }
+      if (!role) {
+        return NextResponse.json(
+          { error: "Forbidden: invalid case token" },
+          { status: 403 }
+        );
+      }
+    }
+
     const key = new URL(req.url).searchParams.get("key")?.trim();
     const myConversationId = key
       ? await getConversationIdForCaseAndKey(caseRecord.id, key)
       : null;
     return NextResponse.json({
       case: caseRecord,
+      accessRole: role ?? "public",
       ...(myConversationId ? { myConversationId } : {}),
     });
   } catch (err: any) {
@@ -72,6 +96,22 @@ export async function PATCH(
       return NextResponse.json({ error: "Case not found" }, { status: 404 });
     }
 
+    const token = extractCaseToken(req);
+    if (!token) {
+      return NextResponse.json(
+        { error: "Authentication required to modify case" },
+        { status: 401 }
+      );
+    }
+    const hashes = await getCaseAuthHashes(existing.id);
+    const role = await verifyCaseToken(token, hashes);
+    if (!role) {
+      return NextResponse.json(
+        { error: "Forbidden: invalid case token" },
+        { status: 403 }
+      );
+    }
+
     const action = body.action as string;
     const now = Date.now();
     const webhookSecret = getWebhookSecret();
@@ -88,9 +128,16 @@ export async function PATCH(
           { status: 400 }
         );
       }
+      if (role !== "owner" && !publicSignKey) {
+        return NextResponse.json(
+          { error: "publicSignKey is required" },
+          { status: 400 }
+        );
+      }
 
       const isSeedCase = existing.id.startsWith("seed-case-");
-      const setPrimary = !isSeedCase && !existing.conversationId;
+      const setPrimary =
+        role === "owner" && !isSeedCase && !existing.conversationId;
       await linkCaseConversation({
         caseId: existing.id,
         conversationId,
@@ -99,38 +146,18 @@ export async function PATCH(
         now,
       });
 
-      if (body.triggerJudge) {
-        const inlineImg = parseDataUrl(existing.imageDataUrl);
-        await injectContext({
-          secret: webhookSecret,
-          preferredNetwork: "alice-and-bot",
-          targetConversationId: conversationId,
-          context: `COURT CLERK NOTICE: Case ${existing.caseNumber} (${existing.title}) has been filed by ${existing.submitterRole}. Review the Active Case File in your instructions, log key findings with log_finding, issue an official ruling with issue_verdict, and address the courtroom.`,
-          ...(inlineImg
-            ? {
-                attachments: [
-                  {
-                    kind: "inline" as const,
-                    mimeType: inlineImg.mimeType,
-                    dataBase64: inlineImg.dataBase64,
-                    caption:
-                      existing.imageCaption ||
-                      `Evidence photo for ${existing.caseNumber}`,
-                  },
-                ],
-              }
-            : {}),
-        }).catch((err: unknown) =>
-          console.warn("[link_conversation] injectContext warning:", err)
-        );
-      }
-
       const updated = await getCaseById(existing.id);
       return NextResponse.json({ case: updated });
     }
 
     // 2. Add New Exhibit (Photo, Receipt, or Additional WhatsApp Messages)
     if (action === "add_exhibit") {
+      if (role !== "owner") {
+        return NextResponse.json(
+          { error: "Forbidden: only the case creator can add petitioner exhibits" },
+          { status: 403 }
+        );
+      }
       const submittedBy =
         String(body.submittedBy || "").trim() || existing.partyAName;
       const partySide =
@@ -166,10 +193,15 @@ export async function PATCH(
           .bind(now, existing.id),
       ]);
 
+      const requestedExhibitConvId = body.conversationId
+        ? String(body.conversationId).trim()
+        : "";
       const exhibitConvId =
-        (body.conversationId ? String(body.conversationId).trim() : "") ||
-        existing.conversationId;
-      if (exhibitConvId) {
+        requestedExhibitConvId &&
+        (await isConversationLinkedToCase(existing.id, requestedExhibitConvId))
+          ? requestedExhibitConvId
+          : existing.conversationId;
+      if (webhookSecret && exhibitConvId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
           secret: webhookSecret,
@@ -264,10 +296,15 @@ export async function PATCH(
 
       await db.batch(statements);
 
+      const requestedAppealConvId = body.conversationId
+        ? String(body.conversationId).trim()
+        : "";
       const appealConvId =
-        (body.conversationId ? String(body.conversationId).trim() : "") ||
-        existing.conversationId;
-      if (appealConvId) {
+        requestedAppealConvId &&
+        (await isConversationLinkedToCase(existing.id, requestedAppealConvId))
+          ? requestedAppealConvId
+          : existing.conversationId;
+      if (webhookSecret && appealConvId) {
         const inlineImg = parseDataUrl(imageUrl);
         await injectContext({
           secret: webhookSecret,

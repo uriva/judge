@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   ensureDb,
   getCaseByConversationId,
@@ -13,6 +13,20 @@ function getSecretsToTry(): string[] {
   const webhookSecret = process.env.PROMPT2BOT_WEBHOOK_SECRET || "";
   const apiToken = process.env.PROMPT2BOT_API_TOKEN || "";
   return [webhookSecret, apiToken].filter(Boolean);
+}
+
+function sanitizeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 interface SignedToolPayload<T> {
@@ -33,24 +47,46 @@ interface SignedToolPayload<T> {
 }
 
 function verifySignature<T>(body: SignedToolPayload<T>) {
-  if (!body || typeof body !== "object" || !body.payload) {
-    throw new Error("Invalid signed tool payload");
+  const secrets = getSecretsToTry();
+  if (secrets.length === 0) {
+    return { ok: false as const, status: 500, error: "Webhook secret is not configured" };
+  }
+  if (!body || typeof body !== "object" || !body.payload || typeof body.signature !== "string") {
+    return { ok: false as const, status: 401, error: "Invalid signed tool payload" };
   }
 
   const payloadStr = JSON.stringify(body.payload);
-  const signature = body.signature;
+  const sigBuf = Buffer.from(body.signature, "utf8");
 
   let verified = false;
-  for (const sec of getSecretsToTry()) {
-    const computed = createHmac("sha256", sec).update(payloadStr).digest("hex");
-    if (computed === signature) {
+  for (const sec of secrets) {
+    const computedBuf = Buffer.from(
+      createHmac("sha256", sec).update(payloadStr).digest("hex"),
+      "utf8"
+    );
+    if (computedBuf.length === sigBuf.length && timingSafeEqual(computedBuf, sigBuf)) {
       verified = true;
       break;
     }
   }
 
+  if (!verified) {
+    return { ok: false as const, status: 401, error: "Invalid signature" };
+  }
+
+  const rawTs = body.payload.meta?.timestamp;
+  const numTs = Number(rawTs);
+  const tsMs = Number.isFinite(numTs)
+    ? numTs < 1e12
+      ? numTs * 1000
+      : numTs
+    : Date.parse(String(rawTs ?? ""));
+  if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 10 * 60_000) {
+    return { ok: false as const, status: 401, error: "Stale or invalid request timestamp" };
+  }
+
   return {
-    verified,
+    ok: true as const,
     meta: body.payload.meta,
     params: body.payload.params,
   };
@@ -84,10 +120,14 @@ export async function POST(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { verified, meta, params: toolParams } = verifySignature(rawBody);
-  if (!verified) {
-    console.warn(`[ai_tools] Unverified signature for tool ${tool}`);
+  const verification = verifySignature(rawBody);
+  if (!verification.ok) {
+    return NextResponse.json(
+      { error: verification.error },
+      { status: verification.status }
+    );
   }
+  const { meta, params: toolParams } = verification;
 
   const convId = meta?.conversationId;
   console.log(`[ai_tools] Tool=${tool} convId=${convId}`);
@@ -183,9 +223,7 @@ export async function POST(
       const sourceTitle = toolParams.sourceTitle
         ? String(toolParams.sourceTitle).trim()
         : null;
-      const sourceUrl = toolParams.sourceUrl
-        ? String(toolParams.sourceUrl).trim()
-        : null;
+      const sourceUrl = sanitizeHttpUrl(toolParams.sourceUrl);
       const now = Date.now();
 
       await db.batch([

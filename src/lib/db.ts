@@ -345,7 +345,23 @@ async function seedInitialCases(db: D1Database): Promise<void> {
   await db.batch(statements);
 }
 
+async function ensureAuthColumns(db: D1Database): Promise<void> {
+  try {
+    const info = await db.prepare(`PRAGMA table_info(cases)`).all<{ name?: string }>();
+    const cols = new Set((info.results || []).map((r) => String(r.name || "")));
+    if (!cols.has("owner_token_hash")) {
+      await db.prepare(`ALTER TABLE cases ADD COLUMN owner_token_hash TEXT`).run();
+    }
+    if (!cols.has("appeal_token_hash")) {
+      await db.prepare(`ALTER TABLE cases ADD COLUMN appeal_token_hash TEXT`).run();
+    }
+  } catch {
+    // Ignore if already migrated or PRAGMA unavailable in mock DBs
+  }
+}
+
 async function initSeedIfEmpty(db: D1Database): Promise<void> {
+  await ensureAuthColumns(db);
   const row = await db.prepare(`SELECT COUNT(*) AS cnt FROM cases`).first<{ cnt: number }>();
   if (Number(row?.cnt ?? 0) === 0) {
     await seedInitialCases(db);
@@ -428,6 +444,24 @@ function mapCaseRow(
   };
 }
 
+export async function getCaseAuthHashes(
+  caseId: string
+): Promise<{ ownerTokenHash: string | null; appealTokenHash: string | null } | null> {
+  const db = await ensureDb();
+  const row = await db
+    .prepare(`SELECT owner_token_hash, appeal_token_hash FROM cases WHERE id = ?`)
+    .bind(caseId)
+    .first<{
+      owner_token_hash?: string | null;
+      appeal_token_hash?: string | null;
+    }>();
+  if (!row) return null;
+  return {
+    ownerTokenHash: row.owner_token_hash ?? null,
+    appealTokenHash: row.appeal_token_hash ?? null,
+  };
+}
+
 export async function getCaseById(caseId: string): Promise<CaseRecord | null> {
   const db = await ensureDb();
   const row = await db
@@ -482,6 +516,25 @@ export async function getConversationIdForCaseAndKey(
   return row?.conversation_id ?? null;
 }
 
+export async function isConversationLinkedToCase(
+  caseId: string,
+  conversationId: string
+): Promise<boolean> {
+  const db = await ensureDb();
+  const primary = await db
+    .prepare(`SELECT 1 AS ok FROM cases WHERE id = ? AND conversation_id = ? LIMIT 1`)
+    .bind(caseId, conversationId)
+    .first<{ ok: number }>();
+  if (primary) return true;
+  const linked = await db
+    .prepare(
+      `SELECT 1 AS ok FROM case_conversations WHERE case_id = ? AND conversation_id = ? LIMIT 1`
+    )
+    .bind(caseId, conversationId)
+    .first<{ ok: number }>();
+  return Boolean(linked);
+}
+
 export async function linkCaseConversation(params: {
   caseId: string;
   conversationId: string;
@@ -504,7 +557,7 @@ export async function linkCaseConversation(params: {
     statements.push(
       db
         .prepare(
-          `INSERT OR REPLACE INTO case_conversations (conversation_id, case_id, public_sign_key, created_at)
+          `INSERT OR IGNORE INTO case_conversations (conversation_id, case_id, public_sign_key, created_at)
            VALUES (?, ?, ?, ?)`
         )
         .bind(

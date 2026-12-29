@@ -81,7 +81,7 @@ async function renderOgSvg(url: URL): Promise<Response> {
       const c =
         (await getCaseById(id)) ||
         (id.length <= 8 ? await getCaseByAppealCode(id) : null);
-      if (c) {
+      if (c && c.isPublic) {
         caseNumber = c.caseNumber;
         title = c.title;
         const sides = getVerdictSides(c);
@@ -266,7 +266,7 @@ export const worker = {
                 (caseIdOrCode.length <= 8
                   ? await getCaseByAppealCode(caseIdOrCode)
                   : null);
-              if (caseRecord) {
+              if (caseRecord && caseRecord.isPublic) {
                 const html = await res.text();
                 const patchedHtml = injectCaseMetadata(html, caseRecord, url.origin);
                 const headers = new Headers(res.headers);
